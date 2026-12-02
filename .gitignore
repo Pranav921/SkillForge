@@ -1,0 +1,49 @@
+# dependencies
+node_modules/
+/.pnp
+.pnp.*
+
+# Next.js and build output
+.next/
+.next-e2e/
+.next-e2e-ai/
+/out/
+dist/
+build/
+*.tsbuildinfo
+next-env.d.ts
+
+# environment (secrets stay local)
+.env
+.env.*
+!.env.example
+
+# local databases
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# raw AI responses kept by the manual evaluation command (opt-in)
+/evaluation-raw/
+
+# testing
+/coverage
+playwright-report/
+/ui-evidence/
+test-results/
+/playwright/.cache/
+
+# Python tooling (efficient-dev runs here)
+.venv/
+__pycache__/
+.pytest_cache/
+*.pyc
+
+# misc
+.DS_Store
+*.pem
+npm-debug.log*
+.vercel

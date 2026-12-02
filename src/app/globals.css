@@ -1,0 +1,1725 @@
+@import "tailwindcss";
+
+/*
+ * Arcane Constellation: the single dark theme, as design tokens.
+ * Contrast (WCAG 2.2 AA), measured against --color-background / --color-surface:
+ *   foreground ~16:1, muted ~8:1, accent ~7:1, gold ~12:1, danger ~9:1 (all above 4.5:1);
+ *   line (borders, edges, UI components) ~4:1 (above 3:1).
+ */
+@theme {
+  --color-background: #0b1020;
+  --color-surface: #131a33;
+  --color-surface-raised: #1b2447;
+  --color-foreground: #e8ecff;
+  --color-muted: #aab3d6;
+  --color-accent: #9fb0ff;
+  --color-gold: #ffd36b;
+  --color-line: #6a77b0;
+  --color-danger: #ff9b9b;
+  --font-sans: ui-sans-serif, system-ui, "Segoe UI", Roboto, Arial, sans-serif;
+  --font-mono: ui-monospace, "Cascadia Code", Consolas, monospace;
+}
+
+:root {
+  color-scheme: dark;
+}
+
+html {
+  font-size: 16px;
+}
+
+/* A faint starfield on the page itself; text always sits on the plain surfaces above it. */
+body {
+  background-color: var(--color-background);
+  background-image:
+    radial-gradient(1px 1px at 20px 30px, #ffffff55, transparent),
+    radial-gradient(1px 1px at 120px 90px, #ffffff44, transparent);
+  background-size: 160px 120px;
+  background-attachment: fixed;
+  color: var(--color-foreground);
+  font-family: var(--font-sans);
+  font-size: 1rem;
+  line-height: 1.6;
+}
+
+main {
+  background-color: var(--color-background);
+}
+
+a {
+  color: var(--color-accent);
+}
+
+h1,
+h2,
+h3 {
+  color: var(--color-foreground);
+}
+
+header,
+fieldset,
+section[data-testid="celebration"] {
+  border-color: var(--color-line);
+}
+
+/* Default look of controls, so every screen is themed without per-element classes. */
+button,
+input,
+textarea,
+select {
+  background-color: var(--color-surface-raised);
+  color: var(--color-foreground);
+  border-color: var(--color-line);
+}
+
+button:disabled {
+  color: var(--color-muted);
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-gold);
+  outline-offset: 2px;
+}
+
+/* Lesson text: limited line length. */
+.readable {
+  max-width: 70ch;
+}
+
+/* ---------- Design foundation ----------
+ * Type scale: h1 2rem, h2 1.5rem, h3 1.125rem, body 1rem, small 0.875rem.
+ * Spacing: 0.5rem steps (gap-2 / gap-4 / gap-6); pages are centred and capped.
+ * Shared styles: .btn (+ -primary, -secondary, -destructive), .card, .badge
+ * (+ state variants), .meter (progress bar), .field (text inputs).
+ */
+h1 {
+  font-size: 2rem;
+  line-height: 1.2;
+  font-weight: 700;
+}
+h2 {
+  font-size: 1.5rem;
+  line-height: 1.3;
+  font-weight: 600;
+}
+h3 {
+  font-size: 1.125rem;
+  line-height: 1.4;
+  font-weight: 600;
+}
+
+/* A centred, capped content width. */
+main,
+.page-width {
+  width: 100%;
+  max-width: 72rem;
+  margin-inline: auto;
+}
+
+.app-header {
+  background-color: var(--color-surface);
+  border-bottom: 1px solid var(--color-line);
+}
+.app-header .page-width {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 1.5rem;
+  row-gap: 0.5rem;
+  padding: 0.75rem 2rem;
+}
+@media (max-width: 40rem) {
+  .app-header .page-width {
+    padding: 0.75rem 1rem;
+  }
+}
+.app-name {
+  color: var(--color-foreground);
+  font-size: 1.25rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+.app-name:hover {
+  text-decoration: underline;
+}
+
+.card {
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-line);
+  border-radius: 0.75rem;
+  padding: 1.25rem;
+}
+
+/* Buttons: one base, three roles. Never stretched, never browser-default. */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  width: auto;
+  min-height: 2.5rem;
+  padding: 0.5rem 1rem;
+  border: 1px solid var(--color-line);
+  border-radius: 0.5rem;
+  background-color: var(--color-surface-raised);
+  color: var(--color-foreground);
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.25;
+  cursor: pointer;
+}
+.btn:hover:not(:disabled) {
+  border-color: var(--color-foreground);
+}
+.btn:disabled {
+  background-color: var(--color-surface);
+  border-style: dashed;
+  color: var(--color-muted);
+  cursor: not-allowed;
+}
+/* A pressed toggle button also gets an accent edge (and an underline from its classes). */
+.btn[aria-pressed="true"] {
+  border-color: var(--color-accent);
+  border-width: 2px;
+}
+.btn-primary {
+  background-color: var(--color-accent);
+  border-color: var(--color-accent);
+  color: var(--color-background);
+}
+.btn-primary:hover:not(:disabled) {
+  background-color: var(--color-foreground);
+  border-color: var(--color-foreground);
+}
+.btn-secondary {
+  background-color: var(--color-surface-raised);
+}
+.btn-destructive {
+  background-color: var(--color-surface);
+  border-color: var(--color-danger);
+  color: var(--color-danger);
+}
+.btn-destructive:hover:not(:disabled) {
+  background-color: var(--color-danger);
+  border-color: var(--color-danger);
+  color: var(--color-background);
+}
+
+/* Text fields, selects and text areas. */
+.field {
+  width: 100%;
+  min-height: 2.5rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--color-line);
+  border-radius: 0.5rem;
+  background-color: var(--color-background);
+  color: var(--color-foreground);
+}
+.field:disabled {
+  color: var(--color-muted);
+  border-style: dashed;
+}
+/* A wrong field: a thicker edge, with its message under it, so not colour alone. */
+.field[aria-invalid="true"] {
+  border: 2px solid var(--color-danger);
+}
+.field-error {
+  color: var(--color-danger);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+/* The Goal form without AI: filled, faded fields that don't invite typing. */
+.goal-fields[data-disabled] {
+  color: var(--color-muted);
+}
+.goal-fields .field:disabled {
+  background-color: var(--color-surface-raised);
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Badges: state is told by icon, text and border style, never by colour alone. */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.125rem 0.625rem;
+  border: 1px solid var(--color-line);
+  border-radius: 9999px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.25rem;
+  white-space: nowrap;
+}
+.badge-locked {
+  border-style: dashed;
+  background-color: transparent;
+  color: var(--color-muted);
+}
+.badge-available {
+  border-color: var(--color-accent);
+  background-color: #9fb0ff1a;
+  color: var(--color-accent);
+}
+.badge-completed {
+  border-color: var(--color-gold);
+  background-color: #ffd36b1a;
+  color: var(--color-gold);
+}
+.badge-level {
+  border-color: var(--color-gold);
+  background-color: #ffd36b1a;
+  color: var(--color-gold);
+}
+
+/* Explanations of the app's words: a small trigger and its text (see term-tip.tsx).
+ * The trigger's negative margin keeps the line it sits in from growing. */
+/* A flex box, so no line box around the trigger adds height of its own. */
+.term-tip {
+  display: inline-flex;
+  vertical-align: middle;
+  white-space: normal;
+}
+.term-tip-trigger {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  min-width: 1.5rem;
+  min-height: 1.5rem;
+  vertical-align: middle;
+  cursor: pointer;
+}
+.term-tip-trigger:not(.term-chip) {
+  margin-block: -2px;
+  padding: 0;
+  border: 0;
+  border-radius: 9999px;
+  background: transparent;
+  color: var(--color-accent);
+}
+/* In the welcome's sentences, the header and a Starter Tree card, the button's own side
+ * padding would read as a gap, so its neighbours overlap it. The target keeps its size. */
+.welcome .term-tip-trigger,
+.app-header .term-tip-trigger,
+.starter-term .term-tip-trigger {
+  margin-inline: -2px -4px;
+}
+.term-tip-trigger:hover,
+.term-tip-trigger[aria-expanded="true"] {
+  background-color: var(--color-surface-raised);
+}
+/* A worded explanation button: square-cornered, dotted-underlined text in the accent
+ * colour, so it can't be mistaken for a state badge (a pill). */
+.term-tip-trigger.term-chip {
+  padding: 0 0.25rem;
+  border: 0;
+  border-radius: 0.25rem;
+  background: transparent;
+  color: var(--color-accent);
+  font-size: 0.8125rem;
+  line-height: 1.25rem;
+  white-space: nowrap;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+.term-tip-trigger.term-chip:hover,
+.term-tip-trigger.term-chip[aria-expanded="true"] {
+  background-color: var(--color-surface-raised);
+}
+.term-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* No larger than the state badges beside it. */
+.graph-legend .term-chip {
+  font-size: 0.75rem;
+}
+/* The divider between the legend's states and its explanations. */
+.graph-legend-terms {
+  padding-left: 0.75rem;
+  border-left: 2px solid var(--color-line);
+}
+/* On a phone the legend wraps, and a divider must not start a line. */
+@media (max-width: 640px) {
+  .graph-legend-terms {
+    padding-left: 0;
+    border-left: 0;
+  }
+}
+.term-tip-panel {
+  position: fixed;
+  inset: auto;
+  width: max-content;
+  max-width: min(18rem, calc(100vw - 1rem));
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--color-accent);
+  border-radius: 0.5rem;
+  background-color: var(--color-surface-raised);
+  box-shadow: 0 6px 18px -8px #000;
+  color: var(--color-foreground);
+  font-size: 0.875rem;
+  font-weight: 400;
+  line-height: 1.35;
+  text-align: left;
+}
+
+/* Progress bars: a native <progress>, so the accessible value comes for free. */
+progress {
+  accent-color: var(--color-gold);
+}
+progress.meter {
+  display: block;
+  appearance: none;
+  width: 100%;
+  height: 0.75rem;
+  border: 1px solid var(--color-line);
+  border-radius: 9999px;
+  background-color: var(--color-background);
+  overflow: hidden;
+}
+progress.meter::-webkit-progress-bar {
+  background-color: var(--color-background);
+}
+progress.meter::-webkit-progress-value {
+  background-color: var(--color-gold);
+  border-radius: 9999px;
+}
+progress.meter::-moz-progress-bar {
+  background-color: var(--color-gold);
+  border-radius: 9999px;
+}
+.header-xp {
+  display: flex;
+  flex: 1 1 14rem;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+}
+.header-xp .meter {
+  flex: 1 1 6rem;
+  min-width: 4rem;
+}
+/* On a phone the header is two rows whatever the XP: the total joins the Level badge,
+ * and the bar and its text take the second row. */
+@media (max-width: 40rem) {
+  .app-header .page-width {
+    column-gap: 0.25rem;
+  }
+  .header-xp {
+    order: 1;
+    flex-basis: 100%;
+  }
+  .header-total {
+    margin-left: auto;
+    font-size: 0.875rem;
+  }
+}
+
+/* ---------- Adventure page: header and view toggle ---------- */
+
+/* One compact card: the name and progress, with the next step at the right. */
+.adventure-header {
+  display: grid;
+  /* The right column is capped, so a long "Next: …" wraps and the name keeps its room. */
+  grid-template-columns: minmax(0, 1fr) fit-content(60%);
+  align-items: center;
+  gap: 0.375rem 1.5rem;
+  padding: 0.75rem 1.25rem;
+}
+.adventure-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  min-width: 0;
+}
+.adventure-header h1 {
+  font-size: 1.5rem;
+  line-height: 1.2;
+}
+.adventure-difficulty {
+  color: var(--color-muted);
+  font-size: 0.875rem;
+  line-height: 1.375rem;
+}
+/* The link sits in the page's top padding, close to the header card, so the graph
+ * stays high on the page. */
+.skill-tree-back {
+  margin-block: -0.5rem -1.25rem;
+}
+.skill-tree-back .back-link {
+  min-height: 1.5rem;
+  font-size: 0.875rem;
+}
+.adventure-progress {
+  display: flex;
+  grid-column: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+}
+.adventure-progress .meter {
+  flex: 1 1 5rem;
+  max-width: 420px;
+}
+.adventure-progress p,
+.adventure-next p {
+  color: var(--color-muted);
+  font-size: 0.875rem;
+  line-height: 1.375rem;
+}
+.adventure-next {
+  display: flex;
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.25rem;
+}
+.adventure-next p {
+  /* Wide enough for a long Skill name on one line, so the header stays compact. */
+  max-width: 40rem;
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+/* On a phone, Continue stays beside the name and "Next: …" goes below the meter. */
+@media (max-width: 640px) {
+  .adventure-header {
+    gap: 0.125rem 0.75rem;
+    padding: 0.25rem 0.875rem;
+  }
+  .adventure-header h1 {
+    font-size: 1.25rem;
+  }
+  .skill-tree-back {
+    margin-top: -0.625rem;
+  }
+  /* Under the name, where it adds little height beside Continue. */
+  .adventure-title-row {
+    row-gap: 0;
+  }
+  .adventure-difficulty {
+    font-size: 0.75rem;
+    line-height: 1rem;
+  }
+  /* A thin bar over the small figures, which take two tight lines. */
+  .adventure-progress {
+    grid-column: 1 / span 2;
+    grid-row: 2;
+    row-gap: 0;
+  }
+  .adventure-progress .meter {
+    flex-basis: 100%;
+    max-width: none;
+    height: 0.25rem;
+  }
+  .adventure-progress p {
+    font-size: 0.75rem;
+    line-height: 0.875rem;
+  }
+  .adventure-next {
+    display: contents;
+  }
+  .adventure-next > a {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .adventure-next p {
+    grid-column: 1 / span 2;
+    grid-row: 3;
+    max-width: none;
+    text-align: left;
+  }
+}
+/* The toggle row, 16 px under the header (the page's other sections are 24 px apart). */
+.view-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  margin-top: -0.5rem;
+}
+/* Tight on a phone, where the legend takes two rows and the canvas must start high. */
+@media (max-width: 640px) {
+  .view-row {
+    row-gap: 0.25rem;
+    margin-top: -1.25rem;
+  }
+}
+/* A segmented control: one bordered group with the pressed option raised. */
+.view-toggle {
+  display: inline-flex;
+  padding: 3px;
+  border: 1px solid var(--color-line);
+  border-radius: 10px;
+  background-color: var(--color-surface);
+}
+.view-toggle .btn {
+  min-height: 2rem;
+  padding: 0.25rem 0.875rem;
+  border: 0;
+  border-radius: 7px;
+  background-color: transparent;
+  font-size: 0.875rem;
+}
+.view-toggle .btn[aria-pressed="true"] {
+  background-color: var(--color-surface-raised);
+  box-shadow: inset 0 0 0 1px var(--color-accent);
+}
+
+/* ---------- Skill Tree: progression path (List view) ---------- */
+
+.skill-path {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.skill-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 1rem 3rem 1rem 1rem;
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-line);
+  border-radius: 0.75rem;
+}
+.skill-card-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  font-size: 1.125rem;
+}
+.skill-card-meta {
+  color: var(--color-muted);
+  font-size: 0.875rem;
+}
+/* Locked: dashed and quiet. Available: raised, thick accent edge and glow. Completed: gold edge. */
+.skill-card-locked {
+  border-style: dashed;
+  color: var(--color-muted);
+}
+.skill-card-available {
+  background-color: var(--color-surface-raised);
+  border: 2px solid var(--color-accent);
+  box-shadow: 0 0 14px 2px #9fb0ff55;
+}
+.skill-card-completed {
+  border-color: var(--color-gold);
+  background-color: #ffd36b0d;
+}
+/* The whole Available card opens the Skill; the link text stays the Skill's name. */
+.skill-card-link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 0.75rem;
+}
+.skill-card-link:focus-visible {
+  outline: none;
+}
+.skill-card-link:focus-visible::after {
+  outline: 2px solid var(--color-gold);
+  outline-offset: 2px;
+}
+.skill-card-go {
+  position: absolute;
+  top: 50%;
+  right: 1rem;
+  transform: translateY(-50%);
+  color: var(--color-accent);
+}
+.boss-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 1.25rem;
+  background-color: var(--color-surface-raised);
+  border: 3px double var(--color-gold);
+  border-radius: 0.75rem;
+  box-shadow: 0 0 16px #ffd36b44;
+}
+
+/* ---------- Skill Tree graph ---------- */
+
+/* An open canvas: no border, rounded box or panel, so the page background shows through.
+ * Its height is most of the window, so the whole canvas fits on screen at once. */
+.skill-graph-wrap {
+  display: flex;
+  flex-direction: column;
+  /* 16 px under the view toggle row. */
+  margin-top: -0.5rem;
+  /* Room below, so the view toggle can be scrolled to the top of the window. */
+  margin-bottom: 1rem;
+}
+@media (max-width: 640px) {
+  .skill-graph-wrap {
+    margin-top: -1.375rem;
+  }
+}
+.skill-graph {
+  position: relative;
+  width: 100%;
+  /* Less than the window, so all of it can be on screen. */
+  height: calc(100dvh - 6rem);
+  min-height: 24rem;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+/* Hidden until the cards are measured and the first view is applied. */
+.skill-graph-pending .react-flow__viewport {
+  opacity: 0;
+}
+.skill-graph .react-flow {
+  --xy-background-color: transparent;
+  background-color: transparent;
+}
+/* Full screen: a fixed overlay over the window; the page behind does not scroll. */
+.skill-graph-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  margin: 0;
+  padding: 0.25rem 1rem;
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background-color: var(--color-background);
+  background-image:
+    radial-gradient(1px 1px at 20px 30px, #ffffff55, transparent),
+    radial-gradient(1px 1px at 120px 90px, #ffffff44, transparent);
+  background-size: 160px 120px;
+}
+.skill-graph-fullscreen .skill-graph {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+}
+/* The graph controls: one compact group floating at the canvas's top-right. */
+.graph-controls {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--color-line);
+  border-radius: 10px;
+  background-color: #131a33e6;
+  box-shadow: 0 6px 18px -8px #000;
+}
+.graph-controls .btn {
+  min-width: 2rem;
+  min-height: 2rem;
+  gap: 0.375rem;
+  padding: 0.25rem 0.5rem;
+  border: 0;
+  background-color: transparent;
+  font-size: 0.8125rem;
+}
+.graph-controls .btn:hover {
+  background-color: var(--color-surface-raised);
+}
+.graph-controls-divider {
+  align-self: stretch;
+  width: 1px;
+  margin: 4px 2px;
+  background-color: var(--color-line);
+}
+.graph-legend,
+.graph-legend-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.8125rem;
+}
+.graph-legend .badge {
+  padding: 0 0.5rem;
+  font-size: 0.75rem;
+}
+/* In full screen the legend floats at the top-left. */
+.skill-graph-fullscreen .graph-legend {
+  position: absolute;
+  top: 0.875rem;
+  left: 1rem;
+  z-index: 5;
+}
+/* Full screen: the Adventure and its progress, above the legend. */
+.graph-where {
+  flex-direction: column;
+  gap: 4px;
+  border-radius: 6px;
+  background-color: #0b1020e6;
+}
+.graph-where p {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 0.5rem;
+  margin: 0;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+/* Only the progress text: the legend's badges keep their own colours. */
+.graph-where p span {
+  color: var(--color-muted);
+}
+/* Where the block shares a row with the controls, a long name wraps before them. */
+@media (min-width: 961px) {
+  .skill-graph-fullscreen .graph-where {
+    max-width: calc(100% - 38rem);
+  }
+}
+/* Text for screen readers only (including each icon-only control's name). */
+.graph-legend li,
+.graph-controls .btn {
+  position: relative;
+}
+.graph-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+/* The Locked Skill message, over the canvas; skill-graph.tsx sets its top. Clicks and
+ * drags pass through it to the graph. */
+.locked-message {
+  position: absolute;
+  left: 0.5rem;
+  z-index: 1;
+  max-width: calc(100% - 1rem);
+  margin: 0;
+  padding: 0.25rem 0.5rem;
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-line);
+  border-radius: 0.5rem;
+  pointer-events: none;
+}
+/* Where the labelled controls leave no room beside them, the full-screen legend sits
+ * below them. */
+@media (max-width: 960px) {
+  .skill-graph-fullscreen .graph-legend {
+    top: 3.75rem;
+  }
+}
+/* On a phone the controls show only their icons, and the full-screen legend wraps
+ * beside them. */
+@media (max-width: 640px) {
+  .graph-controls {
+    gap: 2px;
+  }
+  .graph-legend {
+    row-gap: 2px;
+  }
+  .graph-controls .btn {
+    min-width: 1.75rem;
+    padding: 0.25rem 0.375rem;
+  }
+  /* Two short rows, about as tall as the controls beside them. */
+  .skill-graph-fullscreen .graph-legend {
+    top: 0.875rem;
+    max-width: calc(100% - 12.5rem);
+    gap: 2px 4px;
+  }
+  .skill-graph-fullscreen .graph-legend li {
+    display: flex;
+  }
+  .skill-graph-fullscreen .graph-legend .badge {
+    gap: 4px;
+    padding: 0 6px;
+  }
+  .skill-graph-fullscreen .graph-legend svg {
+    width: 14px;
+    height: 14px;
+  }
+  /* The Adventure and progress stay short, so the first level stays near the top. */
+  .skill-graph-fullscreen .graph-where {
+    top: 0;
+    gap: 0;
+  }
+  .skill-graph-fullscreen .graph-where p {
+    font-size: 0.6875rem;
+    line-height: 12px;
+  }
+  .skill-graph-fullscreen .graph-legend-list {
+    gap: 2px 4px;
+  }
+  .skill-graph-fullscreen .graph-legend .badge {
+    line-height: 16px;
+  }
+  .graph-btn-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+/* A card's height comes from its content; the layout may stretch it to its level's. */
+.skill-node,
+.boss-node {
+  display: flex;
+  flex-direction: column;
+  border-radius: 12px;
+  color: var(--color-foreground);
+}
+.skill-node-content {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px 12px;
+}
+/* The Skill's name, 16 px at zoom 1, wrapping in full. */
+.skill-node-name {
+  display: block;
+  min-width: 0;
+  min-height: 1.3rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+a.skill-node-name,
+button.skill-node-name {
+  text-decoration: none;
+  cursor: pointer;
+}
+a.skill-node-name {
+  color: var(--color-foreground);
+}
+a.skill-node-name:hover,
+a.skill-node-name:focus-visible,
+button.skill-node-name:hover,
+button.skill-node-name:focus-visible {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.skill-node-completed a.skill-node-name,
+.boss-node-name {
+  color: #ffe6ad;
+}
+.skill-node-locked .skill-node-name {
+  color: var(--color-muted);
+  font-weight: 500;
+}
+/* State, Completion kind and reward: one row that wraps. */
+.skill-node-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 0.75rem;
+  line-height: 20px;
+}
+.skill-node-status {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.skill-node-meta svg {
+  width: 14px;
+  height: 14px;
+}
+.skill-node-meta .badge {
+  gap: 4px;
+  padding: 0 8px;
+  font-size: 0.75rem;
+  line-height: 20px;
+}
+.skill-node-reward {
+  color: var(--color-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.skill-node-reward strong {
+  color: #ffe6ad;
+  font-weight: 600;
+}
+.boss-node-play {
+  min-height: 1.75rem;
+  padding: 0.125rem 0.625rem;
+  font-size: 0.75rem;
+}
+.skill-node-locked {
+  border: 1px dashed #6a77b0aa;
+  background-color: #10162e;
+}
+.skill-node-available {
+  border: 1.5px solid var(--color-accent);
+  background-color: var(--color-surface-raised);
+  box-shadow:
+    0 0 0 4px #9fb0ff1c,
+    0 8px 18px -10px #000;
+}
+.skill-node-completed {
+  border: 1.5px solid #ffd36bb3;
+  background: linear-gradient(180deg, #ffd36b14, #ffd36b00 70%), #171d3a;
+  box-shadow: 0 8px 18px -10px #000;
+}
+.boss-node {
+  border: 2px solid #ffd36bcc;
+  background-color: var(--color-surface-raised);
+  box-shadow: 0 0 0 4px #ffd36b12;
+}
+.boss-node-locked {
+  border: 2px dashed #ffd36b66;
+  box-shadow: none;
+}
+/* The name's link or button covers its whole Skill card, borders included. */
+.skill-node,
+.boss-node-locked {
+  position: relative;
+}
+/* A button shrinks to its text; the Boss Quest's name keeps the card's width. */
+button.boss-node-name {
+  width: 100%;
+}
+.skill-node a.skill-node-name::after,
+.skill-node button.skill-node-name::after,
+.boss-node button.skill-node-name::after {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  z-index: 1;
+  border-radius: inherit;
+}
+.skill-node-locked:hover {
+  border-color: var(--color-line);
+}
+.skill-node-available:hover {
+  border-color: var(--color-foreground);
+}
+.skill-node-completed:hover {
+  border-color: var(--color-gold);
+}
+/* A card at the other end of a highlighted line, ringed inside its border box so the
+ * canvas edge never cuts the ring. The focus outline below wins. */
+.skill-node[data-related],
+.boss-node[data-related] {
+  outline: 2px solid var(--color-foreground);
+  outline-offset: -5px;
+}
+/* Lines take no pointer, so one drawn over a card's edge can't end its hover. */
+.react-flow .react-flow__edge,
+.react-flow .react-flow__edge path {
+  pointer-events: none;
+}
+/* Every line has the same width; a Completed Skill's lines are gold. */
+.react-flow .react-flow__edge-path {
+  stroke: var(--color-line);
+  stroke-width: 1.5;
+}
+.react-flow .edge-lit .react-flow__edge-path {
+  stroke: var(--color-gold);
+  stroke-opacity: 0.8;
+}
+/* While a card is highlighted its lines turn brighter and the rest fade, arrowheads
+ * too. Widths stay the same. */
+.react-flow .edge-highlight .react-flow__edge-path {
+  stroke: var(--color-accent);
+}
+.react-flow .edge-lit.edge-highlight .react-flow__edge-path {
+  stroke: var(--color-gold);
+  stroke-opacity: 1;
+}
+.react-flow .react-flow__edge.edge-faded {
+  opacity: 0.2;
+}
+/* The handles only anchor the lines (nothing can be connected), so they are not shown. */
+.react-flow .react-flow__handle {
+  width: 0;
+  height: 0;
+  min-width: 0;
+  min-height: 0;
+  border: 0;
+  opacity: 0;
+}
+/* The attribution link keeps its text and gets readable contrast on the dark theme. */
+.react-flow .react-flow__attribution {
+  background-color: var(--color-surface);
+}
+.react-flow .react-flow__attribution a {
+  display: inline-block;
+  min-width: 1.5rem;
+  /* A target of at least 24 px, even where a node passes under it. */
+  line-height: 1.5rem;
+  color: var(--color-accent);
+}
+.react-flow .react-flow__node,
+.react-flow .react-flow__handle {
+  color: inherit;
+}
+
+/* A Skill node with keyboard focus inside it is clearly marked. */
+.skill-node:focus-within,
+.boss-node:focus-within {
+  outline: 2px solid var(--color-gold);
+  outline-offset: 2px;
+}
+
+/* ---------- Small screens and confirmations ---------- */
+
+dialog.confirm-dialog {
+  margin: auto;
+  max-width: min(32rem, calc(100vw - 2rem));
+  background-color: var(--color-surface-raised);
+  color: var(--color-foreground);
+  border: 2px solid var(--color-line);
+  border-radius: 0.5rem;
+}
+dialog.confirm-dialog::backdrop {
+  background-color: #050814cc;
+}
+main {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 40rem) {
+  main {
+    padding: 1rem;
+  }
+}
+
+/* ---------- Feedback moments ---------- */
+
+dialog.level-up {
+  margin: auto;
+  max-width: 28rem;
+  padding: 1.5rem;
+  background-color: var(--color-surface-raised);
+  color: var(--color-foreground);
+  border: 2px solid var(--color-gold);
+  border-radius: 0.5rem;
+  box-shadow: 0 0 24px #ffd36b66;
+}
+dialog.level-up::backdrop {
+  background-color: #050814cc;
+}
+.newly-available {
+  border: 1px solid var(--color-accent);
+  border-radius: 0.375rem;
+  padding: 0.25rem 0.5rem;
+  box-shadow: 0 0 8px #9fb0ff66;
+}
+/* Completion and reward summaries: one style for Quest passed, Completed Skills and the Boss Quest. */
+.summary {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1rem;
+}
+.xp-reward {
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: var(--color-gold);
+}
+.summary-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+.summary-next {
+  color: var(--color-muted);
+}
+/* Why that step is recommended: a line of its own under the actions. */
+.summary-why {
+  flex-basis: 100%;
+  color: var(--color-muted);
+  font-size: 0.875rem;
+}
+.review-item {
+  border: 1px solid var(--color-line);
+  border-radius: 0.5rem;
+  padding: 0.5rem 0.75rem;
+}
+.review-item > summary {
+  position: relative;
+  padding-right: 7rem;
+  cursor: pointer;
+  font-weight: 500;
+}
+.review-item[open] > summary {
+  margin-bottom: 0.5rem;
+}
+/* Right or wrong, readable without opening the question: at the top right of every row. */
+.review-verdict {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+/* Knowledge Quest results: passed and failed share one shape; edge, icon and words differ. */
+.card.result {
+  border-width: 2px;
+  padding: 1.25rem;
+  /* Room for the "Knowledge Quest" heading above the result. */
+  scroll-margin-top: 4.5rem;
+}
+.card.result-passed {
+  border-color: var(--color-gold);
+}
+.card.result-failed {
+  border-color: var(--color-danger);
+}
+.result-heading {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+.result-passed .result-heading {
+  color: var(--color-gold);
+}
+.result-failed .result-heading {
+  color: var(--color-danger);
+}
+.result-score {
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+.wrong-question {
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--color-line);
+  border-left: 6px solid var(--color-danger);
+  border-radius: 0.5rem;
+}
+/* The question wraps in its own column, so the marker always sits at the top right. */
+.wrong-question-top {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0.25rem 1rem;
+}
+.mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+.mark-incorrect {
+  color: var(--color-danger);
+}
+.mark-correct {
+  color: var(--color-gold);
+}
+.mark-chosen {
+  color: var(--color-accent);
+}
+.review-options {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+.review-option {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.5rem 0.75rem;
+  border: 2px solid var(--color-line);
+  border-radius: 0.5rem;
+}
+/* A gold edge for the correct option; a thick left bar for the chosen one. */
+.review-option[data-correct] {
+  border-color: var(--color-gold);
+}
+.review-option[data-chosen] {
+  border-left-width: 8px;
+}
+.review-marks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+/* Knowledge Quest rules, stated above the questions. */
+.quest-rules {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.5rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--color-accent);
+  border-radius: 0.5rem;
+  background-color: var(--color-surface);
+  font-weight: 600;
+}
+.quest-note {
+  color: var(--color-muted);
+  font-size: 0.875rem;
+}
+.quest-jump {
+  color: var(--color-accent);
+  font-weight: 600;
+  text-decoration: underline;
+}
+#quest-heading {
+  scroll-margin-top: 1rem;
+}
+
+.celebration {
+  background-color: var(--color-surface-raised);
+  border: 2px solid var(--color-gold);
+  border-radius: 0.5rem;
+  box-shadow: 0 0 20px #ffd36b55;
+}
+
+@keyframes xp-pop {
+  0% {
+    transform: scale(1);
+    text-shadow: none;
+  }
+  40% {
+    transform: scale(1.35);
+    text-shadow: 0 0 8px var(--color-gold);
+  }
+  100% {
+    transform: scale(1);
+    text-shadow: none;
+  }
+}
+@keyframes available-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 4px #9fb0ff66;
+  }
+  50% {
+    box-shadow: 0 0 18px 4px #9fb0ffcc;
+  }
+}
+@keyframes bar-grow {
+  from {
+    transform: scaleX(0.2);
+    transform-origin: left center;
+    opacity: 0.4;
+  }
+  to {
+    transform: none;
+    transform-origin: left center;
+    opacity: 1;
+  }
+}
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@keyframes celebrate-in {
+  0% {
+    opacity: 0;
+    transform: translateY(-12px) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Animations exist only when motion is not reduced; the static forms need no CSS. */
+@media (prefers-reduced-motion: no-preference) {
+  .xp-gain {
+    display: inline-block;
+    animation: xp-pop 900ms ease-out;
+  }
+  .newly-available {
+    animation: available-pulse 1.6s ease-in-out 1;
+  }
+  .level-bar {
+    animation: bar-grow 700ms ease-out 1;
+  }
+  dialog.level-up[open] {
+    animation: dialog-in 300ms ease-out;
+  }
+  .celebration {
+    animation: celebrate-in 700ms ease-out;
+  }
+  .skill-node {
+    transition:
+      box-shadow 200ms ease,
+      border-color 150ms ease;
+  }
+  .react-flow .react-flow__edge {
+    transition: opacity 150ms ease;
+  }
+  .react-flow .react-flow__edge-path {
+    transition:
+      stroke 150ms ease,
+      stroke-opacity 150ms ease;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .xp-gain,
+  .newly-available,
+  .level-bar,
+  dialog.level-up,
+  .celebration,
+  .skill-node,
+  .react-flow .react-flow__edge,
+  .react-flow .react-flow__edge-path {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* ---------- Quest screen: header, Lesson, questions, history ----------
+ * Order on the page: back link, header card, Lesson, Quest, Attempt history.
+ * Lesson text is styled here (no typography plugin); code blocks use the mono
+ * font on a raised surface and scroll inside their own box.
+ */
+
+.back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  width: fit-content;
+  min-height: 2rem;
+  color: var(--color-accent);
+  text-decoration: underline;
+}
+.back-link:hover {
+  color: var(--color-foreground);
+}
+
+.quest-header {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-width: 0;
+}
+.quest-header-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+}
+.quest-header-title {
+  display: flex;
+  flex: 1 1 18rem;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.quest-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  color: var(--color-muted);
+  font-size: 0.875rem;
+}
+.quest-fact {
+  font-weight: 600;
+}
+.quest-edit-form {
+  flex: 1 1 100%;
+}
+.btn-small {
+  min-height: 2rem;
+  padding: 0.25rem 0.75rem;
+  font-size: 0.875rem;
+}
+
+/* A Skill's page is one centred reading column, so the learning objectives, the
+ * Lesson body and Further study share a width with comfortable line lengths. */
+main.quest-page {
+  max-width: calc(64ch + 4rem);
+}
+
+.quest-section {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  min-width: 0;
+}
+
+/* The "new Quest is ready" status sits right under the section's heading. */
+.quest-section > h2:first-child {
+  order: -2;
+}
+.quest-status {
+  order: -1;
+  font-weight: 600;
+}
+.quest-status:empty {
+  position: absolute;
+}
+
+/* Learning objectives: a highlighted card with a thick accent edge. */
+.objectives-card {
+  background-color: var(--color-surface-raised);
+  border: 1px solid var(--color-accent);
+  border-left-width: 6px;
+  border-radius: 0.75rem;
+  padding: 1rem 1.25rem;
+  box-shadow: 0 0 12px #9fb0ff33;
+}
+.objectives-card h3,
+.further-study h3 {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+.objectives-card ul,
+.further-study ul {
+  margin: 0;
+  padding-left: 1.5rem;
+  list-style: disc;
+}
+.objectives-card li,
+.further-study li {
+  margin-top: 0.25rem;
+}
+.further-study {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+.further-study h4 {
+  margin-bottom: 0.25rem;
+  color: var(--color-muted);
+  font-size: 0.875rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+/* Lesson Markdown. Headings are shifted down (the Lesson sits under an h2). */
+.lesson-prose {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  min-width: 0;
+  line-height: 1.75;
+}
+.lesson-prose h3 {
+  margin-top: 1rem;
+  padding-bottom: 0.25rem;
+  border-bottom: 1px solid var(--color-line);
+  font-size: 1.5rem;
+  line-height: 1.3;
+}
+.lesson-prose h4 {
+  margin-top: 0.75rem;
+  font-size: 1.25rem;
+  line-height: 1.35;
+}
+.lesson-prose h5 {
+  margin-top: 0.5rem;
+  font-size: 1.0625rem;
+  font-weight: 700;
+}
+.lesson-prose h6 {
+  margin-top: 0.5rem;
+  color: var(--color-muted);
+  font-size: 1rem;
+  font-weight: 700;
+}
+.lesson-prose p {
+  margin: 0;
+}
+.lesson-prose ul,
+.lesson-prose ol {
+  margin: 0;
+  padding-left: 1.75rem;
+}
+.lesson-prose ul {
+  list-style: disc;
+}
+.lesson-prose ol {
+  list-style: decimal;
+}
+.lesson-prose li {
+  padding-left: 0.25rem;
+}
+.lesson-prose li + li {
+  margin-top: 0.375rem;
+}
+.lesson-prose li > ul,
+.lesson-prose li > ol {
+  margin-top: 0.375rem;
+}
+.lesson-prose li::marker {
+  color: var(--color-accent);
+}
+.lesson-prose strong {
+  font-weight: 700;
+}
+.lesson-prose a {
+  text-decoration: underline;
+}
+.lesson-prose blockquote {
+  margin: 0;
+  padding: 0.25rem 1rem;
+  border-left: 4px solid var(--color-line);
+  color: var(--color-muted);
+}
+.lesson-prose hr {
+  border: 0;
+  border-top: 1px solid var(--color-line);
+}
+.lesson-prose code {
+  padding: 0.1em 0.4em;
+  border: 1px solid var(--color-line);
+  border-radius: 0.25rem;
+  background-color: var(--color-surface-raised);
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+}
+.lesson-prose pre {
+  max-width: 100%;
+  margin: 0;
+  padding: 1rem;
+  overflow-x: auto;
+  border: 1px solid var(--color-line);
+  border-radius: 0.5rem;
+  background-color: var(--color-surface-raised);
+  font-family: var(--font-mono);
+  font-size: 0.9rem;
+  line-height: 1.5;
+  tab-size: 4;
+  white-space: pre;
+}
+.lesson-prose pre code {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: inherit;
+  overflow-wrap: normal;
+}
+
+/* Knowledge Quest: numbered question cards with large options. */
+.question-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: question;
+}
+.question-card {
+  counter-increment: question;
+}
+.question-card::before {
+  content: "Question " counter(question);
+  display: block;
+  margin-bottom: 0.5rem;
+  color: var(--color-muted);
+  font-size: 0.875rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.question-card fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.question-card legend {
+  margin-bottom: 0.75rem;
+  padding: 0;
+  font-size: 1.125rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.options {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.option {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  min-height: 3rem;
+  padding: 0.75rem 1rem;
+  border: 2px solid var(--color-line);
+  border-radius: 0.5rem;
+  background-color: var(--color-surface-raised);
+  cursor: pointer;
+}
+.option:hover {
+  border-color: var(--color-foreground);
+}
+.option input[type="radio"] {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin-top: 0.2rem;
+  accent-color: var(--color-accent);
+}
+/* Selected: accent edge, tinted fill and a thick left bar, so it is not colour alone. */
+.option:has(input:checked) {
+  border-color: var(--color-accent);
+  background-color: #9fb0ff26;
+  box-shadow: inset 6px 0 0 var(--color-accent);
+}
+.option:has(input:focus-visible) {
+  outline: 2px solid var(--color-gold);
+  outline-offset: 2px;
+}
+
+.notice-error {
+  padding: 0.75rem 1rem;
+  border: 2px solid var(--color-danger);
+  border-radius: 0.5rem;
+  background-color: var(--color-surface);
+  color: var(--color-danger);
+}
+
+/* Attempt history: a compact list, one line per Attempt. */
+.history-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--color-line);
+  border-radius: 0.5rem;
+  background-color: var(--color-surface);
+  font-size: 0.9375rem;
+}
+.history-list li {
+  padding: 0.5rem 1rem;
+}
+.history-list li + li {
+  border-top: 1px solid var(--color-line);
+}

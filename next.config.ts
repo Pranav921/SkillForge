@@ -1,0 +1,45 @@
+import type { NextConfig } from "next";
+
+// Basic anti-framing and sniffing headers, sent on every response. The CSP holds
+// this one directive only: a script or style policy needs nonce support and
+// belongs to a public deployment (docs/DEPLOYMENT.md).
+const SECURITY_HEADERS = [
+  { key: "X-Frame-Options", value: "DENY" },
+  { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+];
+
+const nextConfig: NextConfig = {
+  poweredByHeader: false,
+  headers: async () => [{ source: "/:path*", headers: SECURITY_HEADERS }],
+  // Browser tests use their own build folder. Next.js allows one `next dev`
+  // per folder, so this lets a manual dev server and the tests run together.
+  distDir: process.env.SKILLFORGE_DIST_DIR || ".next",
+  cacheComponents: true,
+  partialPrefetching: true,
+  // `next dev` would otherwise write an AGENTS.md file, which this project doesn't use.
+  agentRules: false,
+  experimental: {
+    // Production builds start cold: a 2026-11-26 build served a stylesheet
+    // older than the code it was built from.
+    turbopackFileSystemCacheForBuild: false,
+    // The test servers start cold too: two 2026-11-26 browser runs were served a
+    // stylesheet compiled before the latest `globals.css` edit. Unset, the
+    // option keeps its default (on), as `npm run dev` does.
+    ...(process.env.SKILLFORGE_DEV_CACHE === "off" && {
+      turbopackFileSystemCacheForDev: false,
+    }),
+  },
+  turbopack: {
+    root: __dirname,
+    rules: {
+      "*.css": {
+        loaders: ["@tailwindcss/turbopack"],
+        as: "*.css",
+      },
+    },
+  },
+};
+
+export default nextConfig;

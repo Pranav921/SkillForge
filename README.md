@@ -1,0 +1,219 @@
+# SkillForge
+
+**Turn something you want to learn into a game-like skill tree.** Pick a ready-made Starter Tree, or describe a Goal and let an AI model build one. Then learn one Skill at a time: a short Lesson, then a Quest you have to pass before the next Skills unlock. Passing Quests earns XP and Levels; beating the Boss Quest conquers the Adventure.
+
+**Status:** a complete personal project that runs on your own computer for one learner. It isn't deployed and has no sign-in, so it isn't suitable for a public or shared server (see [Limitations](#limitations)). It works fully without AI. AI generation was tested with real Claude Sonnet 5.5 calls on a small sample.
+
+<p align="center">
+  <img src="docs/screenshots/first-visit.png" alt="First visit: a welcome that explains the app, with small explanations for its terms, and the Starter Trees" width="49%">
+  <img src="docs/screenshots/skill-tree-graph.png" alt="A new Skill Tree in Graph view: the first Skill Available and the rest Locked, the recommended next step, and a legend whose terms open plain explanations" width="49%">
+  <img src="docs/screenshots/ai-lesson.png" alt="A Lesson written by Claude for a Goal-built music theory Adventure, with the note that AI-written content can contain mistakes" width="49%">
+  <img src="docs/screenshots/quiz-result.png" alt="A failed Knowledge Quest: the score against the pass mark and an explanation for each wrong answer" width="49%">
+  <img src="docs/screenshots/practical-steps.png" alt="A completed Practical Quest: numbered task steps with code, the Self-reported Completion, XP gained and Level progress" width="49%">
+  <img src="docs/screenshots/boss-victory.png" alt="The Boss Quest victory with bonus XP and the new Level" width="49%">
+</p>
+
+## Features
+
+- **Skill Trees with real prerequisites.** A Skill unlocks when its Prerequisites are Completed. A List view and an interactive Graph view (zoom, full screen, connection highlighting) show the tree. One recommended next step, the same on every screen, with the reason: the earliest Available Skill, so foundations come first.
+- **Lessons and Quests.** Knowledge Quests are server-graded quizzes, passed at 4 of 5; a failed Attempt explains each wrong answer without revealing the right one, and the result is announced to screen readers. Practical Quests are real tasks in numbered steps, marked done with an optional reflection. A two-part Boss Quest ends each Adventure.
+- **XP and Levels** computed from Completions, so XP can't be earned twice, even from two tabs.
+- **Three built-in Starter Trees** (Python, Chess, Guitar; 10 Skills each) that need no AI.
+- **AI-built Adventures (optional).** Claude (tested with `claude-sonnet-5-5`) or Gemini builds a Skill Tree from a Goal and a Starting Difficulty; Lessons and Quests are generated the first time a Skill is opened, and a Quest can be regenerated. Lessons come in short sections with lists and examples, and generated quizzes are rejected (then repaired once) if the correct answer is simply the longest option every time. An opt-in setting writes the recommended next Skill in the background so it opens instantly. AI-written content carries a note that it can contain factual mistakes.
+- **Made for newcomers.** A welcome explains the app; terms (Adventure, Tier, Verified and so on) have plain explanations that open by tap, click or keyboard; errors sit next to their fields; times are local; keyboard focus is managed.
+
+## Why it isn't a chatbot wrapper
+
+- **The AI fills a structure; the code owns the rules.** The model returns JSON for a fixed schema. Prerequisites, unlocking, grading, XP and Levels are deterministic TypeScript in `src/domain/` that the model never sees or controls.
+- **Every answer is checked before it's saved:** schema, a valid Prerequisite graph (no cycles, every Skill reachable), exactly one correct option per question, Rationales that don't give the answer away, no URLs. An invalid answer gets one repair call; a second failure is a typed failure, and nothing invalid is ever stored.
+- **Generated once, then it's your data.** Content is saved, so reopening a Skill costs nothing and progress never depends on the model.
+- **Controlled cost and failure.** A daily call cap, per-call token and estimated-cost records (`npm run ai:usage`), a timeout, no automatic retries, and specific messages for a rejected key, a billing problem, a rate limit or an unknown model.
+- **Tested without the network.** A deterministic `fixture` provider and injected-transport adapter tests cover the whole AI path; real-provider evaluation is a separate, explicit command.
+
+## Architecture
+
+```mermaid
+flowchart TD
+  B[Browser] --> P["Next.js pages<br/>(React Server Components)"]
+  B --> A["Server actions and<br/>two AI route handlers"]
+  P --> U
+  A --> U["Use cases<br/>src/server/use-cases<br/>(local Learner, ownership, validation, db.batch)"]
+  U --> D["Pure domain rules<br/>src/domain<br/>(progression, next step, grading,<br/>graph layout, content validation)"]
+  U --> DB[("SQLite via Drizzle<br/>src/server/db")]
+  U --> AI["AI pipeline<br/>src/server/ai<br/>(config, prompts, structured output,<br/>validation, one repair, daily cap, usage)"]
+  AI --> PR{{"Provider: Claude, Gemini,<br/>fixture (tests) or none"}}
+  AI --> D
+```
+
+- **The domain layer has no framework, database or AI imports**, so its rules are plain unit-tested functions.
+- **The database enforces integrity:** one Completion per Skill (unique constraint), cascading deletes, one current Quest version; multi-row writes use `db.batch`.
+- **The AI is untrusted:** the provider comes from server configuration only, Learner text is delimited in prompts, and every response is validated.
+
+More: the domain terms in [GLOSSARY.md](GLOSSARY.md), the architecture decisions in [docs/adr/](docs/adr/), deployment considerations in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md), and how real AI output is evaluated in [docs/AI_TEST_PLAN.md](docs/AI_TEST_PLAN.md) and [docs/evaluation-reports/](docs/evaluation-reports/).
+
+## Quick start (Windows PowerShell)
+
+Prerequisites: [Node.js 24](https://nodejs.org/) and Git. No AI key is needed.
+
+```powershell
+git clone https://github.com/Pranav921/SkillForge.git
+cd SkillForge
+npm ci            # installs exactly the locked dependencies (about 2 minutes)
+```
+
+**Production (recommended for using the app):**
+
+```powershell
+npm run build     # about 1 minute
+npm start         # then open http://127.0.0.1:3000
+```
+
+**Development (for changing the code):**
+
+```powershell
+npm run dev       # http://127.0.0.1:3000; each page compiles on its first visit (up to ~30 s)
+```
+
+- The database is created and migrated automatically at `data/skillforge.db` (git-ignored).
+- Without AI, the Goal form explains that AI is off; the three Starter Trees work fully.
+- The app listens on 127.0.0.1 only, so only this computer can reach it. Stop it with Ctrl+C.
+- macOS and Linux use the same npm commands.
+
+### Reaching it from another device
+
+The app listens only on 127.0.0.1. To deliberately open it to other devices on your network:
+
+```powershell
+npm run build
+npx next start --hostname 0.0.0.0     # then open http://<this computer's IP>:3000
+```
+
+- The app answers only to `localhost` or an IP address; any other host name gets a 403, which blocks DNS rebinding by hostile websites. To open it by name (for example a Tailscale MagicDNS name), list the name in `SKILLFORGE_ALLOWED_HOSTS`.
+- **Warning:** there is no sign-in, so anyone who can reach it shares (and can change or delete) the single learner's progress and uses the daily AI cap. `docs/DEPLOYMENT.md` describes a private alternative using Tailscale.
+
+### A separate database for trying things
+
+To try the app without touching your own progress, point it at another database for this terminal session:
+
+```powershell
+$env:SKILLFORGE_DATABASE_URL = "file:./data/demo.db"
+npm start
+Remove-Item Env:SKILLFORGE_DATABASE_URL   # back to data/skillforge.db
+```
+
+## AI configuration (optional, paid)
+
+1. Create your settings file and open it:
+   ```powershell
+   Copy-Item .env.example .env.local
+   notepad .env.local
+   ```
+2. Set the provider, key and model (Claude is the tested choice), then save:
+   ```
+   SKILLFORGE_AI_PROVIDER=anthropic
+   SKILLFORGE_ANTHROPIC_API_KEY=<your key>
+   SKILLFORGE_ANTHROPIC_MODEL=claude-sonnet-5-5
+   SKILLFORGE_AI_PRICES={"claude-sonnet-5-5":{"inputPerMTok":2,"outputPerMTok":10}}
+   ```
+   `.env.local` is git-ignored; never commit a key.
+3. Restart the app (`npm run build` and `npm start` again for production).
+
+What to expect with Claude Sonnet 5.5 ($2 / $10 per million input/output tokens):
+- with the default effort (`medium`), a Skill took about 17–24 s and a Boss Quest about 28 s in a small benchmark (at `high` effort: about 24–28 s and 43 s); each costs about $0.03–0.04;
+- `npm run ai:usage` prints each day's calls, provider-reported tokens and estimated cost. Your provider's billing is the actual charge.
+
+Gemini also works as an alternative (`SKILLFORGE_AI_PROVIDER=gemini`, default model `gemini-3.8-flash`), but its first real run timed out on every call (the account's tier was never confirmed), so it hasn't produced content yet.
+
+**Evaluate real output before relying on it** ([docs/AI_TEST_PLAN.md](docs/AI_TEST_PLAN.md)):
+
+```powershell
+npm run evaluate                         # prints the plan and estimated cost; makes no call
+$env:SKILLFORGE_EVAL_CONFIRM = "yes"
+npm run evaluate                         # at most 20 calls; the first Claude run cost about $0.31
+Remove-Item Env:SKILLFORGE_EVAL_CONFIRM
+```
+
+<details>
+<summary>All settings</summary>
+
+All settings are server-side environment variables, and none is needed to run the app. Put them in `.env.local`, which git ignores; `.env.example` has every one with a placeholder.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `SKILLFORGE_DATABASE_URL` | `file:./data/skillforge.db` | Database location. Only `file:` URLs work. |
+| `SKILLFORGE_ALLOWED_HOSTS` | unset | Extra host names the app answers to, comma-separated and without ports, such as a Tailscale MagicDNS name. `localhost` and IP addresses are always allowed. |
+| `SKILLFORGE_AI_PROVIDER` | `none` | `none`, `gemini`, `anthropic` or `fixture`. |
+| `SKILLFORGE_GEMINI_API_KEY` | unset | Required for `gemini`. |
+| `SKILLFORGE_GEMINI_MODEL` | `gemini-3.8-flash` | Gemini model. |
+| `SKILLFORGE_GEMINI_THINKING_LEVEL` | `low` | How much Gemini thinks: `low`, `medium` or `high`. `default` sends no level, for models without thinking levels. Any other value makes Gemini unavailable. |
+| `SKILLFORGE_ANTHROPIC_API_KEY` | unset | Required for `anthropic`. |
+| `SKILLFORGE_ANTHROPIC_MODEL` | unset | Required for `anthropic`; there is no default model. Tested: `claude-sonnet-5-5`. |
+| `SKILLFORGE_ANTHROPIC_EFFORT` | `medium` | How much effort Claude puts into an answer: `low`, `medium`, `high`, `xhigh` or `max`. `default` sends no effort, so Anthropic's own default applies. Any other value makes Anthropic unavailable. |
+| `SKILLFORGE_AI_DAILY_CAP` | `50` | Maximum AI calls per day. |
+| `SKILLFORGE_AI_PREFETCH` | unset (off) | Set to exactly `next-skill` to write the Lesson and Quest of the one recommended next Skill in the background while you study the current one, so opening it is instant. Any other value is off. It makes paid calls for content you may not open; each call counts toward the daily cap. |
+| `SKILLFORGE_AI_TIMEOUT_MS` | `60000` | Timeout of one AI call. The slowest Claude call so far took 28 s; 120000 leaves ample room. |
+| `SKILLFORGE_AI_MAX_OUTPUT_TOKENS_OUTLINE` | `8000` | Output limit for outline calls. Thinking tokens count toward all three limits. |
+| `SKILLFORGE_AI_MAX_OUTPUT_TOKENS_SKILL_CONTENT` | `12000` | Output limit for Skill content calls. |
+| `SKILLFORGE_AI_MAX_OUTPUT_TOKENS_BOSS_QUEST` | `16000` | Output limit for Boss Quest calls. |
+| `SKILLFORGE_AI_PRICES` | unset | JSON of USD prices per million tokens, per model id, used only for cost estimates. |
+| `SKILLFORGE_AI_FIXTURE_ENABLED` | unset | Test-only flag; `fixture` also needs it set to `1`. |
+| `SKILLFORGE_OFFER_SAMPLE` | unset | Set to `1` to list the sample tree outside production (browser tests). |
+| `SKILLFORGE_DIST_DIR` | `.next` | Build folder, so a second dev server can run beside the first. |
+| `SKILLFORGE_EVAL_CONFIRM` | unset | See "Evaluation" below. |
+| `SKILLFORGE_EVAL_SET` | unset | Unset runs the initial evaluation set; `full` runs the full set. |
+| `SKILLFORGE_EVAL_KEEP_RAW` | unset | Set to `1` to keep raw evaluation responses in `evaluation-raw/` (git-ignored). |
+| `SKILLFORGE_DEV_CACHE` | unset | Set to `off` to turn off the dev server's file cache (browser tests). |
+| `SKILLFORGE_SCAN_SENTINEL` | unset | Test value `scripts/scan-client-secrets.mjs` looks for in the build output. |
+
+There is no fallback between providers. The `fixture` provider is test-only, and is refused in production builds and hosted environments.
+
+</details>
+
+## Back up your progress
+
+Your progress is the single file `data/skillforge.db`.
+- **Back up:** stop the app, then `Copy-Item data\skillforge.db "data\skillforge-backup-$(Get-Date -Format yyyyMMdd).db"`. Do this before pulling a new version, because new versions migrate the database automatically.
+- **Restore:** stop the app, then copy the backup over `data\skillforge.db`.
+- `git clean -x` deletes the git-ignored `data/` folder; don't run it without a backup.
+
+## Testing
+
+```powershell
+npm test                          # 938 unit and use-case tests (Vitest), about 30 s
+npm run typecheck
+npm run lint
+npx playwright install chromium   # once per machine, before the first browser test run
+npm run test:e2e                  # 162 Playwright browser tests, about 30–40 minutes
+```
+
+- The browser suite starts its own two development servers (AI off on port 3100, the test-only `fixture` provider on port 3101), each with its own database. Close other apps using those ports first.
+- It includes axe accessibility scans, keyboard-only and reduced-motion checks, and several screen sizes and zoom levels.
+- No test uses the network, an API key or your database.
+
+## Troubleshooting
+
+| Symptom | Fix |
+| --- | --- |
+| `npm start` says the port is in use | Another app uses port 3000: `npm start -- --port 3001`. |
+| A page takes ~30 s in `npm run dev` | Normal on first visit; the dev server compiles each page once. Production (`npm start`) is fast. |
+| The Goal form says AI is unavailable | No provider is configured, or a setting is missing; check `.env.local` and restart. The server log says which setting. |
+| "The AI service rejected SkillForge's API key" | Check `SKILLFORGE_ANTHROPIC_API_KEY` in `.env.local`, then restart. |
+| "The AI account has a billing problem" | Check credits or the spending limit in your provider's console. |
+| Browser tests fail with "Executable doesn't exist" | Run `npx playwright install chromium` once. |
+| Browser tests fail because a port is busy | Stop whatever uses ports 3100 and 3101 (including a running `npm run dev` on those ports). |
+| You want a fresh start | Stop the app and rename or delete `data/skillforge.db` (back it up first). |
+
+## License
+
+[MIT](LICENSE). Dependencies keep their own licenses.
+
+## Limitations
+
+- **One learner, no authentication, local only.** Don't expose it to a network you don't trust; [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) explains what a public deployment would need first.
+- **AI-generated content can contain factual mistakes.** Claude produced valid content for all 3 normal Goals of a small evaluation (and correctly refused a vague one) and taught an Adventure end to end, but a chess Lesson stated a wrong pawn structure; a prompt change fixed it in a small sample. Quiz distractors and Lesson formatting improved with measured prompt changes, but distractor quality still varies. Check important facts against a trusted source.
+- **Single process.** The daily AI cap is per install, and simultaneous first opens are merged within one server process only.
+- **Self-reported Practical Quests** rely on the learner's honesty.
+
+## How it was built
+
+I designed SkillForge: the product, the specifications, the domain glossary, the architecture rules and every acceptance criterion. The code was implemented through an AI-assisted, ticket-driven workflow ("efficient-dev"): coding agents built each approved ticket, then deterministic checks (types, lint, unit and browser tests, build, a secret scan) and an independent read-only reviewer decided whether it was ready; milestones added a screenshot-based UI review. Not every run passed first time: of 159 recorded workflow runs between 2026-11-24 and 2026-12-01, 98 ended ready, 49 needed attention, 11 were blocked and 1 awaited a milestone verification, and the problems they raised were diagnosed and fixed in later runs. The internal tickets, run records and agent instructions are kept out of this public repository.

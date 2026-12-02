@@ -1,0 +1,255 @@
+import { describe, expect, it } from "vitest";
+import {
+  DEFAULTS,
+  ENV,
+  estimateCostUsd,
+  loadAiConfig,
+  publicAiStatus,
+  type AiLogger,
+} from "./config";
+
+function load(env: Record<string, string>, extra: { productionBuild?: boolean } = {}) {
+  const logs: string[] = [];
+  const logger: AiLogger = { warn: (m) => logs.push(m) };
+  const config = loadAiConfig(env, { logger, ...extra });
+  return { config, logs };
+}
+
+describe("provider selection", () => {
+  it("is none when unset, without a log", () => {
+    const { config, logs } = load({});
+    expect(config.provider).toBe("none");
+    expect(config.available).toBe(false);
+    expect(logs).toEqual([]);
+  });
+
+  it("treats an unknown value as unavailable and logs it for the owner", () => {
+    const { config, logs } = load({ [ENV.provider]: "openai" });
+    expect(config.available).toBe(false);
+    expect(config.provider).toBe("none");
+    expect(logs.join("\n")).toContain(ENV.provider);
+  });
+
+  it("reads only server environment names, never client-exposed ones", () => {
+    const names = [
+      ...Object.values(ENV).flatMap((v) => (typeof v === "string" ? [v] : Object.values(v))),
+    ];
+    for (const name of names) expect(name.startsWith("NEXT_PUBLIC_")).toBe(false);
+    // A client-exposed variable of the same purpose is ignored.
+    const { config } = load({ NEXT_PUBLIC_SKILLFORGE_AI_PROVIDER: "gemini" });
+    expect(config.provider).toBe("none");
+  });
+});
+
+describe("anthropic", () => {
+  const base = { [ENV.provider]: "anthropic" };
+  it("needs both an API key and an explicit model", () => {
+    const noModel = load({ ...base, [ENV.anthropicApiKey]: "k-123456" });
+    expect(noModel.config.available).toBe(false);
+    expect(noModel.config.model).toBeUndefined();
+    expect(noModel.logs.join()).toContain(ENV.anthropicModel);
+
+    const noKey = load({ ...base, [ENV.anthropicModel]: "some-model" });
+    expect(noKey.config.available).toBe(false);
+    expect(noKey.logs.join()).toContain(ENV.anthropicApiKey);
+
+    const both = load({
+      ...base,
+      [ENV.anthropicApiKey]: "k-123456",
+      [ENV.anthropicModel]: "some-model",
+    });
+    expect(both.config).toMatchObject({ available: true, model: "some-model" });
+  });
+
+  const ready = {
+    ...base,
+    [ENV.anthropicApiKey]: "k-123456",
+    [ENV.anthropicModel]: "some-model",
+  };
+
+  it("defaults to medium effort, also for a blank value", () => {
+    expect(load(ready).config.effort).toBe("medium");
+    expect(load({ ...ready, [ENV.anthropicEffort]: "  " }).config.effort).toBe("medium");
+  });
+
+  it.each(["low", "medium", "high", "xhigh", "max"])("accepts the effort %s", (effort) => {
+    const { config } = load({ ...ready, [ENV.anthropicEffort]: effort });
+    expect(config).toMatchObject({ available: true, effort });
+  });
+
+  it("sets no effort for the value default", () => {
+    const { config } = load({ ...ready, [ENV.anthropicEffort]: "default" });
+    expect(config.available).toBe(true);
+    expect(config.effort).toBeUndefined();
+  });
+
+  it.each(["minimal", "MEDIUM", "none", "5"])(
+    "is unavailable, with a log message, for the effort %s",
+    (effort) => {
+      const { config, logs } = load({ ...ready, [ENV.anthropicEffort]: effort });
+      expect(config.available).toBe(false);
+      expect(logs.join()).toContain(ENV.anthropicEffort);
+      expect(logs.join()).toContain("low, medium, high, xhigh, max, default");
+      expect(logs.join()).not.toContain("k-123456");
+    },
+  );
+
+  it("leaves other providers unaffected by the effort setting", () => {
+    const { config } = load({
+      [ENV.provider]: "gemini",
+      [ENV.geminiApiKey]: "g-123456",
+      [ENV.anthropicEffort]: "nonsense",
+    });
+    expect(config.available).toBe(true);
+    expect(config.effort).toBeUndefined();
+  });
+
+  it("does not use a Gemini model or key", () => {
+    const { config } = load({
+      ...base,
+      [ENV.geminiApiKey]: "g-123456",
+      [ENV.geminiModel]: "gem",
+    });
+    expect(config.available).toBe(false);
+  });
+});
+
+describe("gemini", () => {
+  it("requires its key; the model is configurable with a default", () => {
+    expect(load({ [ENV.provider]: "gemini" }).config.available).toBe(false);
+    const withKey = load({ [ENV.provider]: "gemini", [ENV.geminiApiKey]: "g-123456" });
+    expect(withKey.config).toMatchObject({ available: true, model: DEFAULTS.geminiModel });
+    const custom = load({
+      [ENV.provider]: "gemini",
+      [ENV.geminiApiKey]: "g-123456",
+      [ENV.geminiModel]: "my-model",
+    });
+    expect(custom.config.model).toBe("my-model");
+  });
+
+  const gemini = { [ENV.provider]: "gemini", [ENV.geminiApiKey]: "g-123456" };
+
+  it("defaults to a supported Flash model and low thinking", () => {
+    const { config } = load(gemini);
+    expect(config.model).toBe("gemini-3.8-flash");
+    expect(config.thinkingLevel).toBe("low");
+  });
+
+  it.each(["low", "medium", "high"])("accepts the thinking level %s", (level) => {
+    const { config } = load({ ...gemini, [ENV.geminiThinkingLevel]: level });
+    expect(config).toMatchObject({ available: true, thinkingLevel: level });
+  });
+
+  it("sets no thinking level for the value default", () => {
+    const { config } = load({ ...gemini, [ENV.geminiThinkingLevel]: "default" });
+    expect(config.available).toBe(true);
+    expect(config.thinkingLevel).toBeUndefined();
+  });
+
+  it.each(["minimal", "LOW", "none", "2048"])(
+    "is unavailable, with a log message, for the thinking level %s",
+    (level) => {
+      const { config, logs } = load({ ...gemini, [ENV.geminiThinkingLevel]: level });
+      expect(config.available).toBe(false);
+      expect(logs.join()).toContain(ENV.geminiThinkingLevel);
+      expect(logs.join()).toContain("low, medium, high, default");
+      expect(logs.join()).not.toContain("g-123456");
+    },
+  );
+});
+
+describe("fixture guard", () => {
+  const fixture = { [ENV.provider]: "fixture" };
+  it("needs the test flag", () => {
+    const { config, logs } = load(fixture);
+    expect(config.available).toBe(false);
+    expect(logs.join()).toContain(ENV.fixtureFlag);
+    expect(load({ ...fixture, [ENV.fixtureFlag]: "1" }).config.available).toBe(true);
+  });
+
+  it("is refused in a production build even with the flag", () => {
+    const env = { ...fixture, [ENV.fixtureFlag]: "1" };
+    const viaNodeEnv = load({ ...env, NODE_ENV: "production" });
+    expect(viaNodeEnv.config.available).toBe(false);
+    expect(viaNodeEnv.logs.join()).toContain("production");
+    expect(load(env, { productionBuild: true }).config.available).toBe(false);
+  });
+
+  it("is refused in a hosted deployment even with the flag", () => {
+    for (const marker of ["VERCEL", "NETLIFY", "AWS_LAMBDA_FUNCTION_NAME", "K_SERVICE"]) {
+      const { config, logs } = load({ ...fixture, [ENV.fixtureFlag]: "1", [marker]: "1" });
+      expect(config.available).toBe(false);
+      expect(logs.join()).toContain("hosted");
+    }
+  });
+});
+
+describe("limits, timeout and prices", () => {
+  it("has defaults, including a cap of 50", () => {
+    const { config } = load({});
+    expect(config.settings.dailyCap).toBe(50);
+    expect(config.settings.timeoutMs).toBe(DEFAULTS.timeoutMs);
+    expect(config.settings.maxOutputTokens).toEqual(DEFAULTS.maxOutputTokens);
+    expect(config.settings.prices).toEqual({});
+  });
+
+  it("leaves room for thinking tokens in the default output limits", () => {
+    expect(load({}).config.settings.maxOutputTokens).toEqual({
+      outline: 8_000,
+      skillContent: 12_000,
+      bossQuest: 16_000,
+    });
+  });
+
+  it("is configurable from the server environment", () => {
+    const { config } = load({
+      [ENV.dailyCap]: "7",
+      [ENV.timeoutMs]: "1234",
+      [ENV.maxOutputTokens.outline]: "111",
+      [ENV.maxOutputTokens.skillContent]: "222",
+      [ENV.maxOutputTokens.bossQuest]: "333",
+      [ENV.prices]: JSON.stringify({ m: { inputPerMTok: 1, outputPerMTok: 2 } }),
+    });
+    expect(config.settings.dailyCap).toBe(7);
+    expect(config.settings.timeoutMs).toBe(1234);
+    expect(config.settings.maxOutputTokens).toEqual({
+      outline: 111,
+      skillContent: 222,
+      bossQuest: 333,
+    });
+    expect(
+      estimateCostUsd(config.settings, "m", { inputTokens: 1_000_000, outputTokens: 500_000 }),
+    ).toBe(2);
+    expect(
+      estimateCostUsd(config.settings, "other", { inputTokens: 1, outputTokens: 1 }),
+    ).toBeUndefined();
+  });
+
+  it("falls back to defaults and logs on invalid values", () => {
+    const { config, logs } = load({
+      [ENV.dailyCap]: "many",
+      [ENV.timeoutMs]: "0",
+      [ENV.prices]: "{not json",
+    });
+    expect(config.settings.dailyCap).toBe(50);
+    expect(config.settings.timeoutMs).toBe(DEFAULTS.timeoutMs);
+    expect(config.settings.prices).toEqual({});
+    expect(logs).toHaveLength(3);
+  });
+
+  it("allows a cap of 0", () => {
+    expect(load({ [ENV.dailyCap]: "0" }).config.settings.dailyCap).toBe(0);
+  });
+});
+
+describe("public status", () => {
+  it("carries no settings and no secrets", () => {
+    const { config } = load({
+      [ENV.provider]: "gemini",
+      [ENV.geminiApiKey]: "SENTINEL-KEY-VALUE",
+    });
+    const json = JSON.stringify(publicAiStatus(config));
+    expect(json).not.toContain("SENTINEL-KEY-VALUE");
+    expect(JSON.stringify(config)).not.toContain("SENTINEL-KEY-VALUE");
+  });
+});

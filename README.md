@@ -141,6 +141,9 @@ All settings are server-side environment variables, and none is needed to run th
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `SKILLFORGE_DATABASE_URL` | `file:./data/skillforge.db` | Database location. Only `file:` URLs work. |
+| `SKILLFORGE_DATABASE_ADMIN_URL` | unset | PostgreSQL owner/admin URL, used only by `npm run db:migrate` and `npm run db:setup-app-role`; never by the app. Local example: `postgres://postgres:postgres@127.0.0.1:54329/postgres` (the `compose.yaml` database; these credentials are local-only). |
+| `SKILLFORGE_APP_DB_PASSWORD` | unset | Password `npm run db:setup-app-role` gives the least-privileged `skillforge_app` login. Read only by that command; choose any local value, for example `local-dev-only`. |
+| `SKILLFORGE_TEST_DATABASE_ADMIN_URL` | `postgres://postgres:postgres@127.0.0.1:54329/postgres` | PostgreSQL admin URL the tests use to create a fresh database per test. Start the database with `npm run db:up` first. |
 | `SKILLFORGE_ALLOWED_HOSTS` | unset | Extra host names the app answers to, comma-separated and without ports, such as a Tailscale MagicDNS name. `localhost` and IP addresses are always allowed. |
 | `SKILLFORGE_AI_PROVIDER` | `none` | `none`, `gemini`, `anthropic` or `fixture`. |
 | `SKILLFORGE_GEMINI_API_KEY` | unset | Required for `gemini`. |
@@ -186,6 +189,7 @@ npx playwright install chromium   # once per machine, before the first browser t
 npm run test:e2e                  # 162 Playwright browser tests, about 30–40 minutes
 ```
 
+- `npm test` also runs PostgreSQL tests against a local PostgreSQL 17 in Docker. Start it with `npm run db:up` (stop it with `npm run db:down`; the data volume stays). If it isn't running, the test run fails and says so. `npm run db:migrate` applies the PostgreSQL migrations in `src/server/db/pg-migrations/`. The app itself still runs on SQLite.
 - The browser suite starts its own two development servers (AI off on port 3100, the test-only `fixture` provider on port 3101), each with its own database. Close other apps using those ports first.
 - It includes axe accessibility scans, keyboard-only and reduced-motion checks, and several screen sizes and zoom levels.
 - No test uses the network, an API key or your database.

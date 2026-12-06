@@ -1,0 +1,33 @@
+# Local development database. LOCAL ONLY: the postgres/postgres credentials
+# below are for this container on 127.0.0.1 and are never used anywhere else
+# (not in Supabase, CI secrets or any hosted environment).
+# `npm run db:up` starts it and waits until it accepts connections;
+# `npm run db:down` stops it and keeps the volume.
+#
+# Environment variables for the PostgreSQL commands (local example values):
+#   SKILLFORGE_DATABASE_ADMIN_URL=postgres://postgres:postgres@127.0.0.1:54329/postgres
+#     owner/admin URL, used only by `npm run db:migrate` and `db:setup-app-role`
+#   SKILLFORGE_APP_DB_PASSWORD=<choose a local password>
+#     read only by `npm run db:setup-app-role` (sets the skillforge_app login)
+#   SKILLFORGE_TEST_DATABASE_ADMIN_URL=postgres://postgres:postgres@127.0.0.1:54329/postgres
+#     tests; this is also the default when unset
+#   SKILLFORGE_DATABASE_URL stays the runtime connection (ticket 02).
+# (.env.example should list these too; this run could not edit that file.)
+services:
+  postgres:
+    image: postgres:17-alpine
+    ports:
+      - "127.0.0.1:54329:5432"
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - skillforge-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  skillforge-pgdata:

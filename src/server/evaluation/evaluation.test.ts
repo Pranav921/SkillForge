@@ -610,9 +610,12 @@ describe("the command is never run by a test or a check", () => {
       const text = await readFile(path.resolve(file), "utf8");
       expect(text, file).not.toMatch(/vitest\.eval|run evaluate|evaluation/i);
     }
-    for (const name of await readdir(path.resolve("scripts"))) {
-      const text = await readFile(path.resolve("scripts", name), "utf8");
-      expect(text, name).not.toMatch(/vitest\.eval|run evaluate/i);
+    // Every file under scripts/, including subfolders such as scripts/lib.
+    const entries = await readdir(path.resolve("scripts"), { recursive: true, withFileTypes: true });
+    for (const entry of entries.filter((e) => e.isFile())) {
+      const file = path.join(entry.parentPath, entry.name);
+      const text = await readFile(file, "utf8");
+      expect(text, file).not.toMatch(/vitest\.eval|run evaluate/i);
     }
   });
 

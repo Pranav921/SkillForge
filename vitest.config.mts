@@ -9,6 +9,10 @@ export default defineConfig({
     environment: "node",
     // Blocks outbound requests to non-local hosts in every test.
     setupFiles: ["src/test-setup/vitest-setup.ts"],
+    // Creates the migrated PostgreSQL template database each PostgreSQL test
+    // clones; fails the whole run with a message naming `npm run db:up` when
+    // the local database is not running.
+    globalSetup: ["src/test-setup/pg-global-setup.ts"],
     // Database tests create and migrate a file database; that is slow on Windows.
     testTimeout: 30_000,
     hookTimeout: 30_000,

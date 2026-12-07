@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { Suspense } from "react";
 import "./globals.css";
 import { APP_NAME } from "@/lib/app-info";
@@ -25,6 +26,11 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           <AppHeader />
         </Suspense>
         {children}
+        <footer className="app-footer">
+          <div className="page-width">
+            <Link href="/privacy">Privacy notice</Link>
+          </div>
+        </footer>
         {/* The path of a dynamic route is only known at request time. */}
         <Suspense>
           <PageFocus />

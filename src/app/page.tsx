@@ -4,7 +4,6 @@ import { ArrowRight, Trophy } from "lucide-react";
 import { Suspense } from "react";
 import { connection } from "next/server";
 import { progressText } from "@/domain/progress-text";
-import { ACCOUNT_DELETED_MESSAGE } from "@/lib/account";
 import { APP_NAME, pageTitle } from "@/lib/app-info";
 import { getAiRuntime } from "@/server/ai/instance";
 import { FAILURE_MESSAGES } from "@/server/ai/pipeline";
@@ -19,6 +18,7 @@ import { startAdventureAction } from "./actions";
 import { AdventureControls } from "./adventure-controls";
 import { AdventuresSection } from "./adventures-section";
 import { GoalForm } from "./goal-form";
+import { Landing } from "./landing";
 import { LocalDate, LocalTime } from "./local-time";
 import { StartButton } from "./start-button";
 import { TermTip } from "./term-tip";
@@ -54,27 +54,11 @@ export default function Home({ searchParams }: PageProps<"/">) {
   );
 }
 
-/** The Dashboard for a signed-in Learner; otherwise a short public page. */
+/** The Dashboard for a signed-in Learner; otherwise the public landing page. */
 async function HomeBySignIn({ searchParams }: { searchParams: PageProps<"/">["searchParams"] }) {
   await connection();
   if (!(await getCurrentUser())) {
-    const deleted = (await searchParams).account === "deleted";
-    return (
-      <>
-        {deleted && (
-          <p role="status" className="card">
-            {ACCOUNT_DELETED_MESSAGE}
-          </p>
-        )}
-        <h1>{APP_NAME}</h1>
-        <p className="-mt-4">
-          Turn something you want to learn into an Adventure: a Skill Tree of Quests.
-        </p>
-        <Link href="/sign-in" className="btn btn-primary self-start">
-          Sign in
-        </Link>
-      </>
-    );
+    return <Landing deleted={(await searchParams).account === "deleted"} />;
   }
   return (
     <>

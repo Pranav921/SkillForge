@@ -14,6 +14,9 @@ import { missingClassSelectors } from "./stylesheet";
 const WARM_UP_ROUTES = [
   "/",
   "/sign-in",
+  "/demo",
+  "/demo/skills/warm-up",
+  "/privacy",
   "/account",
   "/auth/callback",
   // POST only, like the generation endpoints below: a GET compiles them.

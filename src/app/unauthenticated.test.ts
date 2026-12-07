@@ -140,7 +140,8 @@ describe.each(VISITORS)("a signed-out request with %s", (_name, env, cookie) => 
     const html = renderToStaticMarkup((await renderBoundary(page)) as ReactElement);
 
     expect(html).toContain('href="/sign-in"');
-    expect(html).not.toContain("Starter Trees");
+    // The landing page may mention Starter Trees; the Dashboard's section is absent.
+    expect(html).not.toContain("starter-trees-heading");
   });
 
   /** Renders what a page puts inside its Suspense boundary. */

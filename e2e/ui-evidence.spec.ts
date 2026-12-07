@@ -1277,7 +1277,9 @@ test("saves the sign-in and account states for the UI review", async ({ page }) 
   await dialog.getByLabel("Type DELETE to confirm").fill("DELETE");
   await confirm.click();
   await page.waitForURL(/\/\?account=deleted$/);
-  await expect(page.getByRole("status")).toBeVisible();
+  await expect(
+    page.getByRole("status").filter({ hasText: "have been deleted" }),
+  ).toBeVisible();
   await capture("account-deleted", "Confirmed the deletion", "Signed out, confirmation shown");
 
   const manifest = path.join(OUT_DIR, "manifest.json");
@@ -1288,5 +1290,127 @@ test("saves the sign-in and account states for the UI review", async ({ page }) 
   writeFileSync(manifest, `${JSON.stringify({ captures: [...kept, ...captures] }, null, 2)}\n`);
   expect(readdirSync(OUT_DIR)).toEqual(
     expect.arrayContaining([...ACCOUNT_STATES.map((state) => `${state}.png`), "manifest.json"]),
+  );
+});
+
+/** The public pages (signed out) and the unchanged signed-in Dashboard. */
+const PUBLIC_STATES = [
+  "landing-hero",
+  "landing-full",
+  "demo-tree-graph",
+  "demo-tree-list",
+  "demo-skill",
+  "privacy",
+  "dashboard-signed-in",
+] as const;
+
+test("saves the public page states for the UI review", async ({ page }) => {
+  test.setTimeout(180_000);
+  await page.context().clearCookies();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  mkdirSync(OUT_DIR, { recursive: true });
+  const captures: object[] = [];
+  const saved = new Set<string>();
+  const TABLET = { width: 768, height: 1024 };
+
+  async function capture(
+    state: (typeof PUBLIC_STATES)[number],
+    action: string,
+    result: string,
+    fullPage = false,
+  ) {
+    const { width, height } = page.viewportSize()!;
+    const file = saved.has(state) ? `${state}-${width}.png` : `${state}.png`;
+    saved.add(state);
+    await page.screenshot({ path: path.join(OUT_DIR, file), animations: "disabled", fullPage });
+    captures.push({
+      file,
+      state,
+      label: `${state}, ${width}×${height}`,
+      viewport: `${width}x${height}`,
+      journey: JOURNEY,
+      action,
+      measurements: await page.evaluate(() => ({
+        horizontalOverflowPx: document.documentElement.scrollWidth - window.innerWidth,
+        formControlsInMain: document.querySelectorAll("main form, main input, main textarea")
+          .length,
+      })),
+      result,
+    });
+  }
+
+  /** Scrolls each lazy image into view and waits for it, then returns to the top. */
+  async function loadImages() {
+    for (const image of await page.locator("main img").all()) {
+      await image.scrollIntoViewIfNeeded();
+      await expect
+        .poll(() => image.evaluate((el) => (el as HTMLImageElement).naturalWidth), {
+          timeout: 30_000,
+        })
+        .toBeGreaterThan(0);
+    }
+    await page.evaluate(() => window.scrollTo(0, 0));
+  }
+
+  const node = page.getByTestId("skill-node-running-python");
+  for (const viewport of [DESKTOP, TABLET, PHONE]) {
+    await page.setViewportSize(viewport);
+    await page.goto("/");
+    await expect(node).toBeVisible();
+    await settle(page, node);
+    await capture("landing-hero", "Opened / signed out", "The first screen");
+    if (viewport !== TABLET) {
+      await loadImages();
+      await settle(page, node);
+      await capture("landing-full", "Scrolled the whole landing page", "Every section", true);
+    }
+  }
+
+  for (const viewport of [DESKTOP, PHONE]) {
+    await page.setViewportSize(viewport);
+    await page.goto("/demo");
+    await page.getByRole("button", { name: "Graph view" }).click();
+    await expect(node).toBeVisible();
+    await settle(page, node);
+    await page.getByRole("button", { name: "Show whole tree" }).click();
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await settle(page, node);
+    await capture("demo-tree-graph", "Graph view, Show whole tree", "Whole tree shown", true);
+  }
+
+  await page.goto("/demo");
+  await settle(page, page.getByRole("main"));
+  await capture("demo-tree-list", "Opened /demo", "List view", true);
+
+  for (const viewport of [DESKTOP, PHONE]) {
+    await page.setViewportSize(viewport);
+    await page.goto("/demo/skills/running-python");
+    await expect(page.getByRole("heading", { name: "Knowledge Quest" })).toBeVisible();
+    await settle(page, page.getByRole("main"));
+    await capture("demo-skill", "Opened a demo Skill", "Lesson and questions, no submit", true);
+  }
+
+  for (const viewport of [DESKTOP, PHONE]) {
+    await page.setViewportSize(viewport);
+    await page.goto("/privacy");
+    await settle(page, page.getByRole("main"));
+    await capture("privacy", "Opened /privacy", "Privacy notice shown", true);
+  }
+
+  await page.setViewportSize(DESKTOP);
+  await page.goto("/sign-in");
+  await submitTestSignIn(page, `public-${Date.now().toString(36)}`);
+  await expect(page.getByRole("region", { name: "Welcome" })).toBeVisible();
+  await settle(page, page.getByRole("main"));
+  await capture("dashboard-signed-in", "Signed in as a new test user", "The Dashboard");
+
+  const manifest = path.join(OUT_DIR, "manifest.json");
+  const earlier: { state: string }[] = existsSync(manifest)
+    ? JSON.parse(readFileSync(manifest, "utf8")).captures
+    : [];
+  const kept = earlier.filter((e) => !(PUBLIC_STATES as readonly string[]).includes(e.state));
+  writeFileSync(manifest, `${JSON.stringify({ captures: [...kept, ...captures] }, null, 2)}\n`);
+  expect(readdirSync(OUT_DIR)).toEqual(
+    expect.arrayContaining([...PUBLIC_STATES.map((state) => `${state}.png`), "manifest.json"]),
   );
 });

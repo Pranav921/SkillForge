@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { APP_NAME, pageTitle } from "@/lib/app-info";
@@ -29,6 +30,9 @@ export default function SignInPage({ searchParams }: PageProps<"/sign-in">) {
       <Suspense fallback={<p>Loading sign-in…</p>}>
         <SignInOptions searchParams={searchParams} />
       </Suspense>
+      <Link href="/privacy" className="text-sm underline">
+        What is stored when you sign in
+      </Link>
     </main>
   );
 }

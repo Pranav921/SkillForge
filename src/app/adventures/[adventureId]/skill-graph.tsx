@@ -470,6 +470,7 @@ function SkillGraphCanvas({
   nextSkillId,
   hasNextStep,
   legendSlot,
+  readOnlyBase,
 }: SkillGraphProps) {
   const [lockedId, setLockedId] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -527,8 +528,9 @@ function SkillGraphCanvas({
         height: n.height,
         data: {
           skill,
-          href:
-            skill.state === "locked"
+          href: readOnlyBase
+            ? `${readOnlyBase}/${skill.id}`
+            : skill.state === "locked"
               ? null
               : `/adventures/${adventureId}/skills/${skill.id}`,
           box: boxes.get(n.id)!,
@@ -576,7 +578,7 @@ function SkillGraphCanvas({
       };
     });
     return { nodes, edges, boxes };
-  }, [adventureId, skills, boss, direction, heights, measured, onMeasure]);
+  }, [adventureId, readOnlyBase, skills, boss, direction, heights, measured, onMeasure]);
 
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [focusedId, setFocusedId] = useState<string | null>(null);
@@ -857,6 +859,8 @@ function SkillGraphCanvas({
 
 interface SkillGraphProps {
   adventureId: string;
+  /** The read-only example: every Skill, Locked too, links under this path. */
+  readOnlyBase?: string;
   adventureName: string;
   /** Shown in full screen, where the header is covered. */
   progress: string;

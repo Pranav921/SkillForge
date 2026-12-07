@@ -74,6 +74,14 @@ describe("the Host check", () => {
     expect((await send(undefined)).status).toBe(403);
   });
 
+  // The image optimizer's internal request for its source file.
+  it("lets a Host-less request read a public build image, and nothing else", async () => {
+    const image = "/_next/static/media/shot.abc.png";
+    expect(passed(await send(undefined, "GET", image))).toBe(true);
+    expect((await send("evil.example", "GET", image)).status).toBe(403);
+    expect((await send(undefined, "GET", "/_next/static/chunks/a.js")).status).toBe(403);
+  });
+
   it("allows only the names listed in the setting", async () => {
     const name = "my-pc.tail1234.ts.net";
     expect((await send(`${name}:3000`)).status).toBe(403);

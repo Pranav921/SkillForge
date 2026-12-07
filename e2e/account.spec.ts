@@ -69,7 +69,8 @@ test("deleting an account needs the typed word and removes only that person's da
   await confirm.click();
 
   await expect(page).toHaveURL(/\/\?account=deleted$/);
-  await expect(page.getByRole("status")).toHaveText(
+  // The landing page's example graph has its own loading status.
+  await expect(page.getByRole("status").filter({ hasNotText: "Loading the graph" })).toHaveText(
     "Your account and learning data have been deleted.",
   );
   await expect(page.locator("header").getByRole("link", { name: "Sign in" })).toBeVisible();

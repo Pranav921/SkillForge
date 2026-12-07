@@ -24,7 +24,7 @@ export interface GraphBoss {
 }
 
 // The graph library is only downloaded when the Graph view is first shown.
-const SkillGraph = dynamic(() => import("./skill-graph"), {
+export const SkillGraph = dynamic(() => import("./skill-graph"), {
   ssr: false,
   loading: () => <p role="status">Loading the graph…</p>,
 });
@@ -39,8 +39,11 @@ export function SkillTreeViews({
   listView,
   adventureName,
   progress,
+  readOnlyBase,
 }: {
   adventureId: string;
+  /** The read-only example: every Skill, Locked too, opens under this path. */
+  readOnlyBase?: string;
   adventureName: string;
   /** The Adventure's progress text, as the header words it. */
   progress: string;
@@ -95,6 +98,7 @@ export function SkillTreeViews({
       ) : (
         <SkillGraph
           adventureId={adventureId}
+          readOnlyBase={readOnlyBase}
           adventureName={adventureName}
           progress={progress}
           skills={skills}

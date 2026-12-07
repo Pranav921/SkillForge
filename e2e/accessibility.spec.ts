@@ -383,3 +383,49 @@ test("the Practical Quest confirmation takes focus, closes with Escape and retur
   // Escape recorded nothing.
   await expect(page.getByTestId("completion-record")).toHaveCount(0);
 });
+
+test.describe("the public pages, signed out", () => {
+  test.use({ storageState: { cookies: [], origins: [] } });
+
+  const PAGES = ["/", "/demo", "/demo/skills/running-python", "/demo/skills/loops", "/privacy"];
+
+  for (const width of [375, 768, 1440]) {
+    test(`at ${width}px: no axe violations, no sideways scroll, headings in order`, async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.setViewportSize({ width, height: 800 });
+      for (const path of PAGES) {
+        await page.goto(path);
+        await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+        if (path === "/") await expect(page.getByTestId("skill-node-running-python")).toBeVisible();
+        const { violations } = await new AxeBuilder({ page }).analyze();
+        expect(violations.map((v) => `${path} ${v.id}: ${v.nodes.map((n) => n.target)}`)).toEqual(
+          [],
+        );
+        await expectNoHorizontalScroll(page);
+        const levels = await page
+          .locator("h1, h2, h3, h4, h5, h6")
+          .filter({ visible: true })
+          .evaluateAll((all) => all.map((h) => Number(h.tagName[1])));
+        expect(levels[0]).toBe(1);
+        levels.forEach((level, i) => expect(level).toBeLessThanOrEqual((levels[i - 1] ?? 0) + 1));
+        if (path === "/demo") {
+          await page.getByRole("button", { name: "Graph view" }).click();
+          await expect(page.getByTestId("skill-graph")).toBeVisible();
+          await expectNoHorizontalScroll(page);
+        }
+      }
+    });
+  }
+
+  test("keyboard focus is visible on the calls to action", async ({ page }) => {
+    await page.goto("/");
+    for (const name of ["Sign in to start", "Explore an example"]) {
+      const link = page.getByRole("link", { name });
+      await tabTo(page, link);
+      expect(await link.evaluate((el) => getComputedStyle(el).outlineStyle)).not.toBe("none");
+    }
+  });
+});

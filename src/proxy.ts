@@ -1,4 +1,4 @@
-import type { NextRequest } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
 import { ENV } from "@/server/ai/config";
 import { refreshSession } from "@/server/auth/refresh";
 import { extraHostNames, isAllowedHost } from "@/server/host-check";
@@ -23,7 +23,13 @@ function forbidCaching(request: NextRequest, response: Response) {
 // No `matcher`, so this runs for every request: pages, server actions, both API
 // routes and static files.
 export async function proxy(request: NextRequest) {
-  if (isAllowedHost(request.headers.get("host"), extraHostNames(process.env))) {
+  // The image optimizer reads its source file through an internal request that
+  // has no Host header. Only that, for public build images, skips the check.
+  const host = request.headers.get("host");
+  if (host === null && request.nextUrl.pathname.startsWith("/_next/static/media/")) {
+    return NextResponse.next();
+  }
+  if (isAllowedHost(host, extraHostNames(process.env))) {
     const response = await refreshSession(request);
     forbidCaching(request, response);
     return response;

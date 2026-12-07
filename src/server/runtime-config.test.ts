@@ -54,6 +54,11 @@ describe("production configuration check", () => {
     ["SKILLFORGE_DATABASE_URL", "https://skillforge_app:pw@db.invalid/postgres"],
     // An owner login would bypass row-level security.
     ["SKILLFORGE_DATABASE_URL", "postgres://postgres:owner-pw@db.invalid:5432/postgres"],
+    // A hosted database is never reached unencrypted.
+    [
+      "SKILLFORGE_DATABASE_URL",
+      "postgres://skillforge_app:pw@db.invalid:6543/postgres?sslmode=disable",
+    ],
     ["NEXT_PUBLIC_SUPABASE_URL", "abc123.supabase.co"],
     ["NEXT_PUBLIC_SUPABASE_URL", "http://abc123.supabase.co"],
     ["NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "sb_secret_pasted-here"],

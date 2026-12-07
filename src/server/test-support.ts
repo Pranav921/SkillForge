@@ -262,7 +262,8 @@ export const LOCAL_LEARNER_ID = "local";
 export async function localContext(db: AppDb): Promise<UseCaseContext> {
   const appDb = appDbOf.get(db);
   if (!appDb) throw new Error("localContext needs the db of createTestDatabase().");
-  return contextFor(appDb, await resolveLearner(appDb, LOCAL_LEARNER_ID));
+  const who = await resolveLearner(appDb, LOCAL_LEARNER_ID, async () => true);
+  return contextFor(appDb, who!);
 }
 
 /**

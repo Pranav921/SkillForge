@@ -11,7 +11,13 @@ export interface SignedInUser {
 const firstWord = (value: unknown) =>
   typeof value === "string" ? value.trim().split(/\s+/)[0].slice(0, 40) : "";
 
-/** The user of verified claims, or null when they name no signed-in user. */
+/** The only sign-in providers accepted (ADR-0007), whatever the dashboard allows. */
+const PROVIDERS = ["google", "github"];
+
+/**
+ * The user of verified claims, or null when they name no signed-in user or the
+ * account was not made with Google or GitHub.
+ */
 export function userFromClaims(claims: unknown): SignedInUser | null {
   if (typeof claims !== "object" || claims === null) return null;
   const { sub, email, user_metadata, is_anonymous } = claims as Record<string, unknown>;
@@ -27,6 +33,6 @@ export function userFromClaims(claims: unknown): SignedInUser | null {
     string,
     unknown
   >;
-  const user: SignedInUser = { id: sub, name: given || initial || "?" };
-  return typeof provider === "string" ? { ...user, provider } : user;
+  if (typeof provider !== "string" || !PROVIDERS.includes(provider)) return null;
+  return { id: sub, name: given || initial || "?", provider };
 }

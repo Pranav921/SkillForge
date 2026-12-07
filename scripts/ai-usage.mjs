@@ -7,6 +7,7 @@
 import { readFileSync } from "node:fs";
 import { parseEnv } from "node:util";
 import postgres from "postgres";
+import { databaseTls, insecureUrlMessage } from "./lib/db-tls.mjs";
 
 const DAYS = 30;
 const ATTEMPTED_FOOTER =
@@ -131,7 +132,13 @@ async function main() {
     );
     return;
   }
-  const sql = postgres(url, { max: 1, prepare: false, connect_timeout: 10, onnotice: () => {} });
+  const tls = databaseTls(url);
+  if (!tls) {
+    console.error(insecureUrlMessage("SKILLFORGE_DATABASE_ADMIN_URL"));
+    process.exitCode = 1;
+    return;
+  }
+  const sql = postgres(url, { ...tls, max: 1, prepare: false, connect_timeout: 10, onnotice: () => {} });
   try {
     const rows = await sql.begin("read only", async (tx) => {
       const [{ table }] = await tx`SELECT to_regclass('skillforge.ai_usage') IS NOT NULL AS table`;

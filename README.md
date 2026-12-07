@@ -178,8 +178,8 @@ All settings are environment variables read on the server. Apart from the databa
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `SKILLFORGE_DATABASE_URL` | unset (required) | PostgreSQL connection of the least-privileged `skillforge_app` role. The only database setting the app reads. |
-| `SKILLFORGE_DATABASE_ADMIN_URL` | unset | PostgreSQL owner/admin URL, used only by `npm run db:migrate` and `npm run db:setup-app-role`; never by the app. Local example: `postgres://postgres:postgres@127.0.0.1:54329/postgres` (the `compose.yaml` database; these credentials are local-only). |
+| `SKILLFORGE_DATABASE_URL` | unset (required) | PostgreSQL connection of the least-privileged `skillforge_app` role. The only database setting the app reads. A URL whose host is not loopback must use TLS: `?sslmode=require` (the default when `sslmode` is absent) or stronger; `disable`, `allow` and `prefer` are refused. |
+| `SKILLFORGE_DATABASE_ADMIN_URL` | unset | PostgreSQL owner/admin URL, used only by `npm run db:migrate` and `npm run db:setup-app-role`; never by the app. The same TLS rule applies. Local example: `postgres://postgres:postgres@127.0.0.1:54329/postgres` (the `compose.yaml` database; these credentials are local-only). |
 | `SKILLFORGE_APP_DB_PASSWORD` | unset | Password `npm run db:setup-app-role` gives the least-privileged `skillforge_app` login. Read only by that command; choose any local value, for example `local-dev-only`. |
 | `SKILLFORGE_TEST_DATABASE_ADMIN_URL` | `postgres://postgres:postgres@127.0.0.1:54329/postgres` | PostgreSQL admin URL the tests use to create a fresh database per test. Start the database with `npm run db:up` first. |
 | `SKILLFORGE_ALLOWED_HOSTS` | unset | Extra host names the app answers to, comma-separated and without ports, such as a Tailscale MagicDNS name. `localhost` and IP addresses are always allowed, and on Vercel the deployment's own host names. |

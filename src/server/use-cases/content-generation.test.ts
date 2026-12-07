@@ -407,8 +407,8 @@ describe("simultaneous first opens share one generation", () => {
     // The first failed and freed the lease; the waiting request sent nothing.
     expect(model.doGenerateCalls).toHaveLength(1);
     expect([a, b].map((r) => r.state === "not_generated" && r.failureType).sort()).toEqual([
+      "not_written",
       "rate_limited",
-      "still_writing",
     ]);
 
     const later = runtimeFor();

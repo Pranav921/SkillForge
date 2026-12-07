@@ -6,6 +6,10 @@ SkillForge has not been deployed, and the hosted setup has not been verified. [L
 
 **Authentication** answers "who is asking". Supabase Auth signs people in with Google or GitHub (PKCE). There are no passwords or email links. Session cookies are `httpOnly`, `SameSite=Lax` and `Secure` everywhere except local development. The server verifies the token (`getClaims`) on every request and never trusts the cookie's contents.
 
+**Provider rule:** the server accepts only a session whose `app_metadata.provider` is `google` or `github`. Any other, or a missing one (an email or phone sign-up left on in the dashboard), counts as signed out. That field names the account's first sign-up method.
+
+**Deleted accounts:** a token stays valid for a while after its account is deleted. Before creating a Learner row for an id it has never seen, the server asks the Auth server (`getUser`) whether the account still exists, with no database transaction open. If it does not, or the answer can't be had, the request counts as signed out and nothing is written. Existing Learners need no extra call. A request that arrives while a deletion is still running, after the data is gone and before the Auth user is, can still leave an empty Learner row.
+
 **Authorization** answers "what may they touch". It is enforced twice:
 
 1. Use cases reach data only through the Learner's own Adventures. Another Learner's id reads as "not found".
@@ -25,6 +29,10 @@ A **test-only auth provider** signs in any name with no password. It needs two s
 | `anon`, `authenticated` | Nothing | Supabase Data API | No grant on the `skillforge` schema |
 
 `skillforge_app` is not a superuser, cannot bypass RLS and owns nothing. The app never uses the owner connection; a production server that finds the admin URL in its environment logs a warning, and refuses a `SKILLFORGE_DATABASE_URL` that logs in as another role.
+
+**TLS:** every connection the app and its scripts open to a host other than loopback (`127.0.0.1`, `localhost`, `::1`) is encrypted (`scripts/lib/db-tls.mjs`). A URL without `sslmode` gets `require`; `require`, `verify-ca`, `verify-full` and `sslrootcert=system` are kept; `disable`, `allow`, `prefer` and any other value are refused, and in a production build count as a malformed `SKILLFORGE_DATABASE_URL`. With `require`, the server certificate is **not verified** (see below). The pooler's own connection to PostgreSQL is encrypted only with Supabase's "Enforce SSL" setting on ([DEPLOYMENT.md](DEPLOYMENT.md#1-supabase)).
+
+**The app role's password** is never sent to the database. `db:setup-app-role` computes a SCRAM-SHA-256 verifier locally (random 16-byte salt, 4096 iterations) and sends only that, so no server log or statement history holds the password.
 
 ## Where RLS applies
 
@@ -68,7 +76,9 @@ Only AI use is limited by SkillForge, in the database, so the limits hold across
 
 - **Follow-up: a strict script and style Content Security Policy with nonces.** Not built: it conflicts with the current prerendering setup. Today's CSP only forbids framing.
 - No general request rate limit. Anyone with a Google or GitHub account can sign up and create Adventures, which could fill the free database. Vercel's and Supabase's platform limits are the only brake.
-- The AI spend figure is an estimate from provider-reported tokens, not a bill.
+- **Follow-up: verify the database server's certificate.** It is not verified yet, because `verify-full` needs Supabase's own CA certificate (`prod-ca-2021.crt`, from the SSL Configuration section of the dashboard) supplied to the app. The connection is encrypted, but an attacker able to intercept it could pose as the server.
+- The per-Learner daily AI cap starts again for a new account created after a deletion. The global daily cap and the spend cap still bound this.
+- The AI spend figure is an estimate from provider-reported tokens, not a bill. It leaves out calls that are aborted or time out before the provider returns usage. The call caps and the Anthropic workspace's monthly spend limit still bound this.
 - AI-written content can contain factual mistakes. Practical Quests are self-reported.
 - The free database plan has no backups; see [DEPLOYMENT.md](DEPLOYMENT.md#backups).
 - Account deletion removes SkillForge's data and the Auth user. Platform logs follow Vercel's and Supabase's own retention.

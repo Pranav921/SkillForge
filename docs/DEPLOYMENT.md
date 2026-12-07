@@ -21,8 +21,10 @@ Replace `<ref>` with your Supabase project reference and `<domain>` with your pr
 2. Pick the **region** closest to your users, and note it for Vercel.
 3. Set a strong **database password** and store it in a password manager.
 4. Open **Connect** and copy two connection strings:
-   - **Session pooler** (port 5432), the admin URL: `postgres://postgres.<ref>:<database password>@<pooler host>:5432/postgres`. Use it for migrations and backups. The direct connection is IPv6-only on the free plan, which GitHub's runners can't reach.
-   - **Transaction pooler** (port 6543), the app URL. Change its user to `skillforge_app.<ref>` and its password to the app password you create next: `postgres://skillforge_app.<ref>:<app password>@<pooler host>:6543/postgres`.
+   - **Session pooler** (port 5432), the admin URL: `postgres://postgres.<ref>:<database password>@<pooler host>:5432/postgres?sslmode=require`. Use it for migrations and backups. The direct connection is IPv6-only on the free plan, which GitHub's runners can't reach.
+   - **Transaction pooler** (port 6543), the app URL. Change its user to `skillforge_app.<ref>` and its password to the app password you create next: `postgres://skillforge_app.<ref>:<app password>@<pooler host>:6543/postgres?sslmode=require`.
+
+   Both URLs end in `?sslmode=require`. Then, **before the first deploy**, open Settings, then Database, then SSL Configuration, and turn on **"Enforce SSL on incoming connections"**. This restarts the database. It covers the shared pooler, including the pooler's connection to PostgreSQL ([Supabase's guide](https://supabase.com/docs/guides/platform/ssl-enforcement)).
 5. Create the schema and the app role from your computer (PowerShell; use a long random app password made of letters and digits, so it needs no URL encoding):
    ```powershell
    $env:SKILLFORGE_DATABASE_ADMIN_URL = "<admin URL>"

@@ -9,8 +9,7 @@ import { nextStep } from "@/domain/next-step";
 import type { SkillState } from "@/domain/progression";
 import { progressText } from "@/domain/progress-text";
 import { pageTitle } from "@/lib/app-info";
-import { getCurrentUser } from "@/server/auth/session";
-import { getUseCaseContext, requirePageContext } from "@/server/context";
+import { getSignedInUser, getUseCaseContext, requirePageContext } from "@/server/context";
 import { getAdventure } from "@/server/use-cases/adventures";
 import { BackLink } from "../../quest-header";
 import { CompletionKindLabel, ConqueredLabel, SkillStateLabel } from "../../skill-state";
@@ -22,7 +21,7 @@ export async function generateMetadata({
   await connection();
   const { adventureId } = await params;
   // Signed out, the page redirects; nothing is read for the title.
-  if (!(await getCurrentUser())) return { title: pageTitle("Sign in") };
+  if (!(await getSignedInUser())) return { title: pageTitle("Sign in") };
   const result = await getAdventure(await getUseCaseContext(), { adventureId });
   return {
     title: result.ok ? pageTitle(result.value.adventure.name) : pageTitle("Not found"),

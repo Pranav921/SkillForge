@@ -2,6 +2,7 @@
 // SKILLFORGE_DATABASE_ADMIN_URL (the owner/admin connection). Run by a
 // developer or a manually triggered job, never by the app. Prints only file
 // names and counts.
+import { databaseTls, insecureUrlMessage } from "./lib/db-tls.mjs";
 import { describeError, runPgMigrations } from "./lib/pg-migrate.mjs";
 
 const url = process.env.SKILLFORGE_DATABASE_ADMIN_URL;
@@ -9,6 +10,10 @@ if (!url) {
   console.error(
     "SKILLFORGE_DATABASE_ADMIN_URL is not set. Set it to the owner/admin connection URL (see .env.example).",
   );
+  process.exit(1);
+}
+if (!databaseTls(url)) {
+  console.error(insecureUrlMessage("SKILLFORGE_DATABASE_ADMIN_URL"));
   process.exit(1);
 }
 

@@ -2,6 +2,7 @@
 // builds are checked. A log line names a variable and never repeats its value.
 
 import "server-only";
+import { databaseTls } from "../../scripts/lib/db-tls.mjs";
 import { SECRET_KEY_ENV, secretKeyProblem } from "./auth/admin";
 
 export type RuntimeEnv = Record<string, string | undefined>;
@@ -26,14 +27,18 @@ function parsed(value: string): URL | null {
   }
 }
 
-/** The app logs in as `skillforge_app` only (through a pooler: `skillforge_app.<ref>`). */
+/**
+ * The app logs in as `skillforge_app` only (through a pooler: `skillforge_app.<ref>`),
+ * and never asks for an unencrypted connection to a hosted server.
+ */
 function isAppDatabaseUrl(value: string): boolean {
   const url = parsed(value);
   return (
     !!url &&
     (url.protocol === "postgres:" || url.protocol === "postgresql:") &&
     url.hostname !== "" &&
-    /^skillforge_app(\.[a-z0-9]+)?$/.test(url.username)
+    /^skillforge_app(\.[a-z0-9]+)?$/.test(url.username) &&
+    databaseTls(value) !== null
   );
 }
 

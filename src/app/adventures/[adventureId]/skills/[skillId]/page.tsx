@@ -6,8 +6,7 @@ import { after, connection } from "next/server";
 import { pageTitle } from "@/lib/app-info";
 import { getAiRuntime } from "@/server/ai/instance";
 import { FAILURE_MESSAGES } from "@/server/ai/pipeline";
-import { getCurrentUser } from "@/server/auth/session";
-import { getUseCaseContext, requirePageContext } from "@/server/context";
+import { getSignedInUser, getUseCaseContext, requirePageContext } from "@/server/context";
 import { getAdventure } from "@/server/use-cases/adventures";
 import {
   getAttemptHistory,
@@ -39,7 +38,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   await connection();
   const { adventureId, skillId } = await params;
   // Signed out, the page redirects; nothing is read for the title.
-  if (!(await getCurrentUser())) return { title: pageTitle("Sign in") };
+  if (!(await getSignedInUser())) return { title: pageTitle("Sign in") };
   const tree = await getAdventure(await getUseCaseContext(), { adventureId });
   const skill =tree.ok ? tree.value.skills.find((s) => s.id === skillId) : undefined;
   return {

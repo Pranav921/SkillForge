@@ -106,6 +106,7 @@ export const FAILURE_TYPES = [
   "ai_paused",
   "busy",
   "still_writing",
+  "not_written",
   "auth_failed",
   "billing_issue",
   "model_unavailable",
@@ -149,6 +150,7 @@ export const FAILURE_MESSAGES: Readonly<Record<FailureType, string>> = {
     "AI is paused for now. Starter Trees still work, and AI will be back when it is switched on again.",
   busy: "AI is busy with other requests right now. Try again in a moment. Starter Trees still work.",
   still_writing: "This is still being written. Try again shortly.",
+  not_written: "This couldn't be written this time. Try again.",
   auth_failed:
     "The AI service rejected SkillForge's API key. Check the key in the AI settings, then restart SkillForge.",
   billing_issue:

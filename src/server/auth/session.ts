@@ -6,7 +6,7 @@ import { cookies } from "next/headers";
 import { cache } from "react";
 import { loadAuthConfig } from "./config";
 import { createSupabase, type SupabaseConfig } from "./supabase";
-import { readTestSession, TEST_SESSION_COOKIE } from "./test-provider";
+import { readTestSession, TEST_SESSION_COOKIE, testUserExists } from "./test-provider";
 import { userFromClaims, type SignedInUser } from "./user";
 
 type CookieStore = Awaited<ReturnType<typeof cookies>>;
@@ -48,3 +48,21 @@ export const getCurrentUser = cache(async (): Promise<SignedInUser | null> => {
     return null;
   }
 });
+
+/**
+ * Asks the auth provider whether the signed-in account still exists: a verified
+ * token outlives a deleted account. Called only before a Learner is created, and
+ * never inside a transaction. Any doubt, or any error, means no.
+ */
+export async function accountExists(userId: string): Promise<boolean> {
+  const config = loadAuthConfig();
+  if (config.mode === "test") return testUserExists(userId);
+  if (config.mode !== "supabase") return false;
+  try {
+    // Unlike `getClaims`, `getUser` always asks the Auth server.
+    const { data, error } = await requestSupabase(config, await cookies()).auth.getUser();
+    return !error && data.user?.id === userId;
+  } catch {
+    return false;
+  }
+}

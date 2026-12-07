@@ -122,15 +122,37 @@ describe("the test session", () => {
 });
 
 describe("userFromClaims", () => {
+  const google = { app_metadata: { provider: "google" } };
+  const claims = (more: object) => userFromClaims({ sub: "u1", ...google, ...more });
+  const user = (name: string) => ({ id: "u1", name, provider: "google" });
+
   it("takes the id from `sub` and only a first name or an initial", () => {
-    expect(
-      userFromClaims({ sub: "u1", email: "ada@x.example", user_metadata: { full_name: "Ada L" } }),
-    ).toEqual({ id: "u1", name: "Ada" });
-    expect(userFromClaims({ sub: "u1", email: "ada@x.example" })).toEqual({ id: "u1", name: "A" });
-    expect(
-      userFromClaims({ sub: "u1", email: "ada@x.example", user_metadata: { name: "ada@x" } }),
-    ).toEqual({ id: "u1", name: "A" });
+    expect(claims({ email: "ada@x.example", user_metadata: { full_name: "Ada L" } })).toEqual(
+      user("Ada"),
+    );
+    expect(claims({ email: "ada@x.example" })).toEqual(user("A"));
+    expect(claims({ email: "ada@x.example", user_metadata: { name: "ada@x" } })).toEqual(
+      user("A"),
+    );
   });
+
+  it.each(["google", "github"])("accepts a %s account", (provider) => {
+    expect(userFromClaims({ sub: "u1", app_metadata: { provider } })).toMatchObject({
+      id: "u1",
+      provider,
+    });
+  });
+
+  it.each([
+    { sub: "u1", app_metadata: { provider: "email" } },
+    { sub: "u1", app_metadata: { provider: "phone" } },
+    { sub: "u1", app_metadata: {} },
+    { sub: "u1" },
+    // Only `app_metadata`, which the account holder cannot edit, counts.
+    { sub: "u1", user_metadata: { provider: "google" } },
+  ])("is signed out without Google or GitHub: %j", (other) =>
+    expect(userFromClaims(other)).toBeNull(),
+  );
 
   it.each([
     null,
@@ -139,5 +161,8 @@ describe("userFromClaims", () => {
     { sub: 5 },
     { sub: "x".repeat(101) },
     { sub: "u1", is_anonymous: true },
-  ])("is signed out for %j", (claims) => expect(userFromClaims(claims)).toBeNull());
+  ])("is signed out for %j", (bad) =>
+    // With an accepted provider, so each case fails for its own reason.
+    expect(userFromClaims(bad && { ...google, ...bad })).toBeNull(),
+  );
 });

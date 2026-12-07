@@ -19,6 +19,7 @@ const NEXT_STEP: Record<FailureType, RegExp> = {
   ai_paused: /AI is paused for now\. Starter Trees still work/,
   busy: /Try again in a moment\. Starter Trees still work/,
   still_writing: /Try again shortly/,
+  not_written: /couldn't be written this time\. Try again/,
   auth_failed: /Check the key in the AI settings, then restart SkillForge/,
   billing_issue: /Check the billing for your account with the AI provider/,
   model_unavailable: /Check the model name in the AI settings, then restart SkillForge/,

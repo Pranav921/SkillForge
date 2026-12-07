@@ -7,8 +7,7 @@ import { CONQUERED_XP, levelForXp } from "@/domain/progression";
 import { pageTitle } from "@/lib/app-info";
 import { getAiRuntime } from "@/server/ai/instance";
 import { FAILURE_MESSAGES } from "@/server/ai/pipeline";
-import { getCurrentUser } from "@/server/auth/session";
-import { getUseCaseContext, requirePageContext } from "@/server/context";
+import { getSignedInUser, getUseCaseContext, requirePageContext } from "@/server/context";
 import { getAdventure, getDashboard } from "@/server/use-cases/adventures";
 import {
   getBossAttemptHistory,
@@ -39,7 +38,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   await connection();
   const { adventureId } = await params;
   // Signed out, the page redirects; nothing is read for the title.
-  if (!(await getCurrentUser())) return { title: pageTitle("Sign in") };
+  if (!(await getSignedInUser())) return { title: pageTitle("Sign in") };
   const tree = await getAdventure(await getUseCaseContext(), { adventureId });
   return {
     title: tree.ok

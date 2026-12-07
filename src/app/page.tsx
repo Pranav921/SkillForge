@@ -7,8 +7,7 @@ import { progressText } from "@/domain/progress-text";
 import { APP_NAME, pageTitle } from "@/lib/app-info";
 import { getAiRuntime } from "@/server/ai/instance";
 import { FAILURE_MESSAGES } from "@/server/ai/pipeline";
-import { getCurrentUser } from "@/server/auth/session";
-import { getUseCaseContext } from "@/server/context";
+import { getSignedInUser, getUseCaseContext } from "@/server/context";
 import { getDashboard, type DashboardNextStep } from "@/server/use-cases/adventures";
 import {
   listStarterTrees,
@@ -25,7 +24,7 @@ import { TermTip } from "./term-tip";
 
 export async function generateMetadata(): Promise<Metadata> {
   await connection();
-  return { title: (await getCurrentUser()) ? pageTitle("Your Adventures") : APP_NAME };
+  return { title: (await getSignedInUser()) ? pageTitle("Your Adventures") : APP_NAME };
 }
 
 /** A Conquered Adventure has nothing to continue. */
@@ -57,7 +56,7 @@ export default function Home({ searchParams }: PageProps<"/">) {
 /** The Dashboard for a signed-in Learner; otherwise the public landing page. */
 async function HomeBySignIn({ searchParams }: { searchParams: PageProps<"/">["searchParams"] }) {
   await connection();
-  if (!(await getCurrentUser())) {
+  if (!(await getSignedInUser())) {
     return <Landing deleted={(await searchParams).account === "deleted"} />;
   }
   return (

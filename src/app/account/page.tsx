@@ -5,8 +5,7 @@ import { ACCOUNT_REMOVAL_INCOMPLETE_MESSAGE } from "@/lib/account";
 import { APP_NAME, pageTitle } from "@/lib/app-info";
 import { loadAuthConfig } from "@/server/auth/config";
 import { signInPath } from "@/server/auth/next-path";
-import { getCurrentUser } from "@/server/auth/session";
-import { getUseCaseContext } from "@/server/context";
+import { getSignedInUser, getUseCaseContext } from "@/server/context";
 import { requireRuntimeConfig } from "@/server/runtime-config";
 import { getAccountSummary } from "@/server/use-cases/account";
 import { SignOutForm } from "../sign-out-form";
@@ -32,7 +31,7 @@ async function AccountDetails({
 }: {
   searchParams: PageProps<"/account">["searchParams"];
 }) {
-  const user = await getCurrentUser();
+  const user = await getSignedInUser();
   requireRuntimeConfig();
   if (!user) redirect(signInPath("/account"));
   const { error } = await searchParams;

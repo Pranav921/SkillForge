@@ -23,6 +23,11 @@ export function forgetTestUser(id: string): void {
   forgotten().add(id);
 }
 
+/** The test provider's equivalent of asking Auth whether a user still exists. */
+export function testUserExists(id: string): boolean {
+  return !forgotten().has(id);
+}
+
 /**
  * Derived from the database URL (a server secret) so a dev server restart keeps
  * its test sessions; random for each process when there is none.

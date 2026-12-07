@@ -58,11 +58,12 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 /**
  * Distributed single-flight. The caller that takes the database lease on
  * `key` (`skill:<id>`, `boss:<id>`) generates; any other caller, in this process
- * or another instance, polls the database for a bounded time and then either
- * serves the saved content (null) or reports "still being written". A caller
- * that had to wait never generates: if the holder fails and releases the lease,
- * the Learner tries again with a later open. The lease expires on its own if its
- * holder's function was cut off. Unique constraints stay the final backstop.
+ * or another instance, polls the database for a bounded time and then serves
+ * the saved content (null), reports "still being written" (time ran out) or that
+ * it couldn't be written (the holder finished without saving). A caller that had
+ * to wait never generates: the Learner tries again with a later open. The lease
+ * expires on its own if its holder's function was cut off. Unique constraints
+ * stay the final backstop.
  */
 async function singleFlight(
   ctx: UseCaseContext,
@@ -88,7 +89,7 @@ async function singleFlight(
         if (!waited) return await generate(bound);
         // The holder is gone. It saved the content, or it failed: either way
         // this request makes no provider call.
-        return (await hasContent()) ? null : notGenerated("still_writing");
+        return (await hasContent()) ? null : notGenerated("not_written");
       } finally {
         await lease.release();
       }

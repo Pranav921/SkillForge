@@ -3,6 +3,7 @@
 // as `skillforge_app` with row-level security active. It reads no Learner data
 // and writes nothing. Exit code 0 only when everything is in place.
 import postgres from "postgres";
+import { databaseTls, insecureUrlMessage } from "./lib/db-tls.mjs";
 import { describeError } from "./lib/pg-migrate.mjs";
 
 // The same list as REQUIRED_SETTINGS in src/server/runtime-config.ts (tested).
@@ -34,9 +35,11 @@ function fail(message) {
 }
 
 async function checkDatabase(url) {
+  const tls = databaseTls(url);
+  if (!tls) return fail(insecureUrlMessage("SKILLFORGE_DATABASE_URL"));
   let sql;
   try {
-    sql = postgres(url, { max: 1, prepare: false, connect_timeout: 10, onnotice: () => {} });
+    sql = postgres(url, { ...tls, max: 1, prepare: false, connect_timeout: 10, onnotice: () => {} });
     const [row] = await sql`
       SELECT current_user AS role,
         (SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user) AS bypasses,

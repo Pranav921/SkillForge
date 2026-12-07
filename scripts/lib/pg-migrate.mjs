@@ -4,10 +4,12 @@
 // Connection URLs and passwords are never printed: callers print only file
 // names, counts and `describeError(...)`, which exposes a short error code and
 // never the driver's message (which can quote connection details or SQL).
+import { createHash, createHmac, pbkdf2Sync, randomBytes } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import postgres from "postgres";
+import { databaseTls, insecureUrlMessage } from "./db-tls.mjs";
 
 export const PG_MIGRATIONS_DIR = fileURLToPath(
   new URL("../../src/server/db/pg-migrations", import.meta.url),
@@ -20,7 +22,10 @@ const ADVISORY_LOCK_KEY = 727001001;
 
 /** One connection only: the session-level advisory lock lives on it. */
 function connect(url) {
+  const tls = databaseTls(url);
+  if (!tls) throw new Error(insecureUrlMessage("SKILLFORGE_DATABASE_ADMIN_URL"));
   return postgres(url, {
+    ...tls,
     max: 1,
     prepare: false,
     connect_timeout: 10,
@@ -75,9 +80,33 @@ export async function runPgMigrations(url, dir = PG_MIGRATIONS_DIR) {
   return applied;
 }
 
+const SCRAM_ITERATIONS = 4096;
+
 /**
- * Lets `skillforge_app` log in with `password`. The password is bound as a
- * parameter and quoted by the server, so it is never interpolated into SQL here.
+ * The SCRAM-SHA-256 verifier PostgreSQL stores for `password` (RFC 5802, RFC
+ * 7677), computed here so the password itself never leaves this process. The
+ * password's bytes are used as they are, as postgres.js does when it logs in.
+ */
+function scramVerifier(password) {
+  const salt = randomBytes(16);
+  const salted = pbkdf2Sync(password, salt, SCRAM_ITERATIONS, 32, "sha256");
+  const hmac = (text) => createHmac("sha256", salted).update(text).digest();
+  const storedKey = createHash("sha256").update(hmac("Client Key")).digest("base64");
+  const serverKey = hmac("Server Key").toString("base64");
+  return `SCRAM-SHA-256$${SCRAM_ITERATIONS}:${salt.toString("base64")}$${storedKey}:${serverKey}`;
+}
+
+/**
+ * The statement that sets the app role's password. It carries only the verifier,
+ * whose characters (base64, `$`, `:`, `-`) cannot end the SQL literal.
+ */
+export function appRolePasswordStatement(password) {
+  return `ALTER ROLE skillforge_app WITH LOGIN PASSWORD '${scramVerifier(password)}'`;
+}
+
+/**
+ * Lets `skillforge_app` log in with `password`, which is never sent to the
+ * server (and so cannot reach its logs).
  * Returns false when the role does not exist yet (run the migrations first).
  */
 export async function setAppRolePassword(url, password) {
@@ -85,9 +114,7 @@ export async function setAppRolePassword(url, password) {
   try {
     const exists = await sql`SELECT 1 FROM pg_roles WHERE rolname = 'skillforge_app'`;
     if (exists.length === 0) return false;
-    const [{ stmt }] = await sql`
-      SELECT format('ALTER ROLE skillforge_app WITH LOGIN PASSWORD %L', ${password}::text) AS stmt`;
-    await sql.unsafe(stmt);
+    await sql.unsafe(appRolePasswordStatement(password));
     return true;
   } finally {
     await sql.end({ timeout: 5 });

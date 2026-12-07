@@ -2,8 +2,7 @@ import Link from "next/link";
 import { Star } from "lucide-react";
 import { connection } from "next/server";
 import { levelProgress } from "@/domain/level-progress";
-import { getCurrentUser } from "@/server/auth/session";
-import { getUseCaseContext } from "@/server/context";
+import { getSignedInUser, getUseCaseContext } from "@/server/context";
 import { checkRuntimeConfig } from "@/server/runtime-config";
 import { getDashboard } from "@/server/use-cases/adventures";
 import { APP_NAME } from "@/lib/app-info";
@@ -17,7 +16,7 @@ import { XpCounter } from "./xp-counter";
  */
 export async function AppHeader() {
   await connection();
-  const user = await getCurrentUser();
+  const user = await getSignedInUser();
   // With a bad setting, the header stays plain so the page can show its error view.
   if (!user || checkRuntimeConfig().length > 0) {
     return (

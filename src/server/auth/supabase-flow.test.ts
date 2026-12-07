@@ -7,7 +7,7 @@ import {
 import { GET as callback } from "@/app/auth/callback/route";
 import { POST as signOutRoute } from "@/app/auth/sign-out/route";
 import { proxy } from "@/proxy";
-import { getCurrentUser } from "./session";
+import { accountExists, getCurrentUser } from "./session";
 
 // The OAuth flow with a mocked Supabase client: nothing reaches a real project.
 
@@ -27,6 +27,7 @@ const supabase = vi.hoisted(() => ({
   auth: {
     getClaims: vi.fn(),
     getSession: vi.fn(),
+    getUser: vi.fn(),
     signInWithOAuth: vi.fn(),
     exchangeCodeForSession: vi.fn(),
     signOut: vi.fn(),
@@ -106,11 +107,17 @@ afterEach(() => {
 describe("the auth gateway", () => {
   it("is signed in only by the claims `getClaims` verifies", async () => {
     supabase.auth.getClaims.mockResolvedValue({
-      data: { claims: { sub: "user-1", user_metadata: { full_name: "Ada Lovelace" } } },
+      data: {
+        claims: {
+          sub: "user-1",
+          app_metadata: { provider: "github" },
+          user_metadata: { full_name: "Ada Lovelace" },
+        },
+      },
       error: null,
     });
 
-    expect(await getCurrentUser()).toEqual({ id: "user-1", name: "Ada" });
+    expect(await getCurrentUser()).toEqual({ id: "user-1", name: "Ada", provider: "github" });
     expect(supabase.auth.getSession).not.toHaveBeenCalled();
   });
 
@@ -123,6 +130,22 @@ describe("the auth gateway", () => {
   ])("fails closed on %s", async (_name, result) => {
     supabase.auth.getClaims.mockImplementation(result);
     expect(await getCurrentUser()).toBeNull();
+  });
+
+  it("confirms an account with the Auth server, not with the token", async () => {
+    supabase.auth.getUser.mockResolvedValue({ data: { user: { id: "user-1" } }, error: null });
+    expect(await accountExists("user-1")).toBe(true);
+    expect(supabase.auth.getClaims).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["a deleted user", () => Promise.resolve({ data: { user: null }, error: { code: "x" } })],
+    ["no user", () => Promise.resolve({ data: { user: null }, error: null })],
+    ["another user", () => Promise.resolve({ data: { user: { id: "user-2" } }, error: null })],
+    ["a thrown error", () => Promise.reject(new Error("token abc"))],
+  ])("does not confirm an account on %s", async (_name, result) => {
+    supabase.auth.getUser.mockImplementation(result);
+    expect(await accountExists("user-1")).toBe(false);
   });
 
   it("ignores a test session cookie when the provider is Supabase", async () => {

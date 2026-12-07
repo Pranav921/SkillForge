@@ -1,15 +1,26 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { deleteAuthUser } from "./auth/admin";
+import { routeContext } from "./auth/route";
 import { UnauthenticatedError } from "./auth/unauthenticated";
 import type { SignedInUser } from "./auth/user";
-import { getUseCaseContext } from "./context";
+import { getSignedInUser, getUseCaseContext, requirePageContext } from "./context";
 import type { Database } from "./db/client";
 import { learner } from "./db/schema";
 import { createTestDatabase, type TestDatabase } from "./test-support";
+import { deleteAccount } from "./use-cases/account";
 
+// The session's identity is set here; whether its account still exists is the
+// real auth gateway's answer, from the test auth provider.
 const auth = vi.hoisted(() => ({ user: null as unknown }));
-vi.mock("./auth/session", () => ({
+vi.mock("./auth/session", async (original) => ({
+  ...(await original<typeof import("./auth/session")>()),
   getCurrentUser: async () => auth.user as SignedInUser | null,
 }));
+
+function useTestProvider() {
+  vi.stubEnv("SKILLFORGE_AUTH_PROVIDER", "test");
+  vi.stubEnv("SKILLFORGE_AUTH_TEST_ENABLED", "1");
+}
 
 const globalForDb = globalThis as unknown as { skillforgeDatabase?: Database };
 
@@ -34,6 +45,7 @@ afterAll(async () => {
 describe("getUseCaseContext", () => {
   it("binds the Learner to the verified user id and creates it once", async () => {
     vi.stubEnv("SKILLFORGE_DATABASE_URL", t.pg.appUrl);
+    useTestProvider();
     auth.user = { id: "verified-user", name: "Ada" };
 
     const contexts = await Promise.all(Array.from({ length: 5 }, () => getUseCaseContext()));
@@ -48,6 +60,30 @@ describe("getUseCaseContext", () => {
 
     await expect(getUseCaseContext()).rejects.toBeInstanceOf(UnauthenticatedError);
     expect(globalForDb.skillforgeDatabase).toBeUndefined();
+  });
+
+  it("never re-creates the Learner of a deleted account from its leftover session", async () => {
+    vi.stubEnv("SKILLFORGE_DATABASE_URL", t.pg.appUrl);
+    useTestProvider();
+    // A verified token stays valid after its account is deleted.
+    auth.user = { id: "test-leaver", name: "Leaver" };
+    const rows = async () =>
+      (await t.db.select().from(learner)).filter((l) => l.id === "test-leaver");
+    const ctx = await getUseCaseContext();
+    expect(await rows()).toHaveLength(1);
+
+    const deleted = await deleteAccount(ctx, { confirmation: "DELETE" }, { deleteAuthUser });
+    expect(deleted.ok).toBe(true);
+
+    // A Server Action's answer, an API route's, a page's, and the header's.
+    await expect(getUseCaseContext()).rejects.toBeInstanceOf(UnauthenticatedError);
+    const api = await routeContext();
+    expect(api.ok ? 200 : api.response.status).toBe(401);
+    await expect(requirePageContext("/account")).rejects.toMatchObject({
+      digest: expect.stringContaining("/sign-in?next=%2Faccount"),
+    });
+    expect(await getSignedInUser()).toBeNull();
+    expect(await rows()).toEqual([]);
   });
 
   it("says only that the database is not available when it cannot be reached", async () => {

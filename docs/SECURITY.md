@@ -15,7 +15,7 @@ SkillForge has not been deployed, and the hosted setup has not been verified. [L
 1. Use cases reach data only through the Learner's own Adventures. Another Learner's id reads as "not found".
 2. PostgreSQL row-level security (RLS) applies the same ownership rule to every query.
 
-`src/proxy.ts` checks the Host name and refreshes the session. It is never the only check: every page, Server Action and route handler verifies the session itself, before any database or AI work. The one exception is `GET /api/health`, which requires `Authorization: Bearer <CRON_SECRET>` and returns only `{ "ok": true }` or `{ "ok": false }`.
+`src/proxy.ts` checks the Host name and refreshes the session. It is never the only check: every protected page, Server Action and route handler verifies the session itself, before any database or AI work. The routes public by design are `/`, `/demo` (with its Skill pages), `/privacy`, `/sign-in`, `/auth/callback`, `/auth/sign-out` and `/api/health`. `/api/health` requires `Authorization: Bearer <CRON_SECRET>` and returns only `{ "ok": true }` or `{ "ok": false }`.
 
 A **test-only auth provider** signs in any name with no password. It needs two settings and is refused in a production build and on hosting platforms. The `fixture` AI provider is guarded the same way.
 
@@ -70,7 +70,8 @@ Only AI use is limited by SkillForge, in the database, so the limits hold across
 
 - No `use cache` or `unstable_cache` on any data (tested).
 - Every response except build assets is `private, no-store` or stricter. `/api/health` is `no-store`.
-- Sign-out and account deletion load a new document, so the browser keeps nothing from the previous person.
+- Sign-out and account deletion load a new document, so the page shown afterwards comes from the server, not from a cache.
+- **Drafts stay in the browser.** Unsent Quest answers and Reflections are kept in that browser's local storage (`skillforge:draft:*`) until they are submitted or the site's data is cleared, so sign-out and account deletion do not remove them.
 
 ## Known limitations and follow-ups
 

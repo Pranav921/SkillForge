@@ -13,7 +13,7 @@
   - The 3 normal Goals passed every structural check, and the vague Goal was correctly refused as `too_vague`.
   - 12 calls, about $0.31, and the slowest call took 27.6 s.
   - 2 of the 9 content generations (2 of 12 calls) needed one repair. Both repairs were caused by validator false positives (Python's `//` operator read as a URL, and the answer "2" matched inside `(x-2)`), which claude-provider ticket 01 fixed.
-- **Browser check of the production app** (isolated database):
+- **Browser check of a local production build** (isolated database):
   - A Goal ("Learn music theory: scales, intervals and chords", Beginner) became a 14-Skill Adventure in 19 s.
   - 3 Skills opened in 11–20 s each.
   - A failed and then a passed Knowledge Quest, XP, a Level-up, and the next Skills unlocking all worked, in 4 calls.
@@ -27,7 +27,7 @@
   - With the accuracy sentence alone, 3 of 3 samples still misstated the Carlsbad pawn structure.
   - With the added derivation sentence (claude-provider ticket 03), both samples that stated it got it right.
   - Smaller imprecisions remain, and output roughly doubled.
-- **Regeneration on the production app:** the Lesson stayed, the questions were replaced, earlier Attempts were tagged, and Completions, Attempts and XP were unchanged.
+- **Regeneration on a local production build:** the Lesson stayed, the questions were replaced, earlier Attempts were tagged, and Completions, Attempts and XP were unchanged.
 - **Boss Quest:** generated in about 41 s, 10 correct questions and a fitting capstone, and the victory XP was exact.
 - **Usage recording:** `npm run ai:usage` shows each day's calls, provider-reported tokens and estimated cost (an estimate, not your bill).
 

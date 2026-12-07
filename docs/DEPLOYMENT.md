@@ -2,7 +2,7 @@
 
 **Status:** not deployed. Nothing has been provisioned. These steps are for the owner to follow; deploying, creating accounts and enabling AI are the owner's decisions. Dashboard labels change, so treat menu names as a guide.
 
-## Architecture as deployed
+## Target architecture (not deployed yet)
 
 - **Vercel (Hobby):** the Next.js app on the Node.js runtime with Fluid compute. A daily cron calls `/api/health`.
 - **Supabase (Free):** PostgreSQL 17 (schema `skillforge`) and Auth with Google and GitHub. The app connects through the transaction pooler as `skillforge_app`.
@@ -15,9 +15,19 @@ Details: [ARCHITECTURE.md](ARCHITECTURE.md) and [SECURITY.md](SECURITY.md).
 
 Replace `<ref>` with your Supabase project reference and `<domain>` with your production address (such as `your-app.vercel.app`; you can choose the project name in step 4 first).
 
+### 0. Merge to `main`
+
+**Deploying starts from `main`.** GitHub's `main` is still the original single-user release. Merge `public-release` into `main` when you decide to release. Three things depend on the default branch:
+
+- Vercel's production branch (Git settings in the Vercel project; it should be `main`).
+- The manual migration workflow's **Run workflow** button: `workflow_dispatch` runs only from a workflow file on the default branch.
+- The `production` environment (step 6).
+
+Vercel deploys as soon as the repository is imported (step 4), and again on every push. So set its environment variables during the import, before the first deploy.
+
 ### 1. Supabase
 
-1. Create a project for production. Optionally create a second one ("staging") for preview deployments; the free plan allows two active projects.
+1. Create a project for production. Optionally create a second one ("staging") for preview deployments; the free plan allows two active projects. A staging project needs the same database steps (step 5: migrate and app role), run from your computer, because `migrate.yml` targets only `production`.
 2. Pick the **region** closest to your users, and note it for Vercel.
 3. Set a strong **database password** and store it in a password manager.
 4. Open **Connect** and copy two connection strings:
@@ -60,13 +70,13 @@ Replace `<ref>` with your Supabase project reference and `<domain>` with your pr
 1. **Import** the GitHub repository (framework: Next.js; keep the default build command). Set the Node.js version to 24.x.
 2. Set the function **region** next to the Supabase region, and keep Fluid compute on (the AI routes ask for 300 s).
 3. Keep **Automatically expose System Environment Variables** on: the app allows its own host names from them, and answers 403 to others.
-4. Add the **environment variables** from the table below, Production and Preview separately. Mark secrets as Sensitive.
+4. Add the **environment variables** from the table below, Production and Preview separately, and `SKILLFORGE_AI_DISABLED=1` in both (it keeps AI off whatever else is set). Mark secrets as Sensitive. Do this during the import, as step 0 explains.
 5. **Cron secret:** set `CRON_SECRET` to a random value of at least 16 characters, for example
    `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`.
    Vercel sends it with the daily cron from `vercel.json`.
 6. **Deployment protection:** keep Vercel Authentication on for preview deployments.
 7. With a custom domain, add any extra host name to `SKILLFORGE_ALLOWED_HOSTS`, and use it in Supabase's URL configuration.
-8. Deploy only when you decide to.
+8. **Deployments are automatic:** Vercel deploys on import and on every push, so the variables above must be set first. Pushes to the production branch (`main`, once merged; step 0) update production. To hold a release back, keep it off `main`.
 
 ### 5. Anthropic (only to enable AI)
 
@@ -89,10 +99,10 @@ Migrations never run during a build, a deploy or a request. Apply a new one **be
 | Variable | Local | CI | Vercel Preview | Vercel Production |
 | --- | --- | --- | --- | --- |
 | `SKILLFORGE_DATABASE_URL` | local `skillforge_app` URL | set by the tests | staging app URL | production app URL (port 6543) |
-| `NEXT_PUBLIC_SUPABASE_URL` | optional | unset | staging | production |
-| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | optional | unset | staging | production |
-| `SUPABASE_SECRET_KEY` | optional | unset | staging | production |
-| `CRON_SECRET` | any 16+ characters for `npm start` | unset | its own value | its own value |
+| `NEXT_PUBLIC_SUPABASE_URL` | optional for `npm run dev`; required for `npm start` | unset | staging | production |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | optional for `npm run dev`; required for `npm start` | unset | staging | production |
+| `SUPABASE_SECRET_KEY` | optional for `npm run dev`; required for `npm start` | unset | staging | production |
+| `CRON_SECRET` | optional for `npm run dev`; 16+ characters for `npm start` | unset | its own value | its own value |
 | `SKILLFORGE_AI_PROVIDER` | your choice | set by the tests | `none` | `none` until verified, then `anthropic` |
 | `SKILLFORGE_ANTHROPIC_API_KEY`, `SKILLFORGE_ANTHROPIC_MODEL` | optional | unset | unset | with `anthropic` |
 | `SKILLFORGE_AI_PRICES` | with a real provider | unset | unset | with `anthropic` |

@@ -27,7 +27,7 @@ flowchart TD
 | --- | --- | --- |
 | Domain | `src/domain/` | Pure functions. No framework, database, auth or AI imports. |
 | Use cases | `src/server/use-cases/` | Take a context that already names the Learner. Check ownership and validate input. |
-| Persistence | `src/server/db/` | Every Learner query runs in a transaction that first binds the Learner id. SQL migrations are the source of truth. |
+| Persistence | `src/server/db/` | Every Learner query runs in a transaction that first binds the Learner id. SQL migrations are the source of truth. Applied migrations are immutable, so their comments describe the code as it was when they were written; the SQLite migrations they replaced have since been removed. |
 | Auth | `src/server/auth/` | Verifies the session. Authorization stays in the use cases and the database. |
 | AI | `src/server/ai/` | Provider chosen by server configuration only. Output is untrusted until validated. |
 | Web | `src/app/` | Pages, actions and routes. Each one re-verifies the session; the proxy is not a gate. |

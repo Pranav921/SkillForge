@@ -49,13 +49,14 @@ With a throwaway account on each environment: delete it from `/account`, then ch
 | Where | Setting |
 | --- | --- |
 | Anthropic workspace | Monthly spend limit: $5 |
+| Vercel Production | `SKILLFORGE_AI_PROVIDER=anthropic`, with `SKILLFORGE_ANTHROPIC_API_KEY` and `SKILLFORGE_ANTHROPIC_MODEL=claude-sonnet-5-5`; remove `SKILLFORGE_AI_DISABLED` (or set it to `0`), because it keeps AI off whatever else is set; redeploy after changing Vercel environment variables |
 | Vercel Production | `SKILLFORGE_AI_DAILY_CAP=8` |
 | Vercel Production | `SKILLFORGE_AI_DAILY_CAP_PER_LEARNER=8` |
 | Vercel Production | `SKILLFORGE_AI_DAILY_BUDGET_USD=0.60` |
 | Vercel Production | `SKILLFORGE_AI_PRICES={"claude-sonnet-5-5":{"inputPerMTok":2,"outputPerMTok":10}}` (check the current price) |
 | Vercel Production | `SKILLFORGE_AI_TIMEOUT_MS=120000`; prefetch unset |
 
-**Expected cost:** about $0.15 to $0.30, estimated from the 2026-12-01 evaluation (about $0.02–0.04 a call). The daily budget stops new calls once the estimate reaches $0.60; the call in progress can go slightly over.
+**Expected cost:** about $0.08 to $0.32 (4–8 calls at about $0.02–0.04 each), estimated from the 2026-12-01 evaluation. The daily budget stops new calls once the estimate reaches $0.60; the call in progress can go slightly over.
 
 Steps:
 
@@ -63,7 +64,7 @@ Steps:
 2. Open two Skills. Each finishes within the 300 s limit; reopening one makes no call.
 3. Regenerate one uncompleted Quest.
 4. Run `npm run ai:usage` with the admin URL and compare it with Anthropic's console.
-5. Pause with `UPDATE skillforge.ai_control SET disabled = true;`, check the paused message, then restore your normal limits.
+5. Pause with `UPDATE skillforge.ai_control SET disabled = true;`, check the paused message, then restore your normal limits and redeploy.
 
 Stop at the first unexplained error. Don't retry a failed call more than the caps allow.
 

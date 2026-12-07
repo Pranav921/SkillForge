@@ -65,12 +65,12 @@ Decisions reached in requirements discovery, building on the original project br
 - **AI guards:**
   - A maximum output length per call.
   - One validation-repair retry. If that also fails, the Learner is offered a retry or a Starter Tree.
-  - A configurable daily call cap, stored in the database.
+  - A configurable daily call cap and a configurable daily estimated-spend cap (`SKILLFORGE_AI_DAILY_BUDGET_USD`), both stored in the database.
   - Configurable timeouts.
   - Cancelling a generation also tries to abort the underlying AI call.
   - Generation is a synchronous request with a progress screen. There is no job queue.
 - **Cost honesty:**
-  - The call cap limits the number of calls, not dollars.
+  - The call cap limits the number of calls, not dollars. The spend cap is an estimate from reported tokens, not a bill.
   - A hard dollar ceiling only comes from the provider: either a free tier with no billing enabled, or a spending limit or prepaid credit set in the provider's console.
   - A Gemini key in a Google Cloud project with billing enabled is billed.
   - For `anthropic`, the dollar ceiling is a spend limit, or prepaid credit with auto-reload off, set in the Claude Console.
@@ -160,15 +160,15 @@ Decisions reached in requirements discovery, building on the original project br
 
 - **When it runs:** it's a manual script only. It never runs inside efficient-dev's implementation checks or any other automatic pipeline.
 - **Inputs:**
-  - A fixed set of 8: 6 normal Goals and 2 adversarial ones (a vague Goal and an unsafe Goal).
-  - For each, it generates the outline plus the content for 2 sample Skills.
-  - A run is about 24 AI calls, counted against the daily cap.
+  - The default set is 4 Goals: 3 normal and 1 adversarial (a vague Goal). The full set (`SKILLFORGE_EVAL_SET=full`) is 8: 6 normal and 2 adversarial (a vague Goal and an unsafe Goal).
+  - For each normal Goal, it generates the outline plus the content for 2 sample Skills.
+  - A default run makes at most 20 provider calls, and a full run at most 40, all counted against the daily cap.
 - **Authorization:**
   - Before making any calls, the script states the provider, the model, the maximum number of calls and, for a paid provider, an estimated cost. It waits for explicit confirmation.
   - Running against a paid provider requires the project owner's explicit authorization.
   - The script never switches to another provider.
 - **Reports:**
-  - Each run produces a dated Markdown report under `evals/reports/`, which is committed.
+  - Each run produces a dated Markdown report under `docs/evaluation-reports/`, which is committed.
   - Every input's outcome is recorded accurately, including failures, timeouts and refusals.
   - An interrupted run still writes a partial report, clearly marked incomplete.
 - **Two kinds of result, kept separate:**

@@ -79,7 +79,7 @@ npm run db:setup-app-role     # lets the least-privileged skillforge_app role lo
 
 The app connects only as `skillforge_app`; the admin URL is for those two commands only. `skillforge-app-local-test-only` is the local-only password the tests also give that role (a role's password is cluster-wide), so running tests never breaks a running dev server. A hosted database uses its own password.
 
-**Sign-in (needed to use the app):** people sign in with Google or GitHub through [Supabase Auth](https://supabase.com/docs/guides/auth). Create a Supabase project, turn on those two providers, add `<your app's address>/auth/callback` to its allowed redirect URLs, and set in `.env.local`:
+**Sign-in (needed to use the app):** people sign in with Google or GitHub through [Supabase Auth](https://supabase.com/docs/guides/auth). Create a Supabase project, turn on those two providers, add `<your app's address>/**` to its Redirect URLs (for example `http://localhost:3000/**`), and set in `.env.local`:
 
 ```
 NEXT_PUBLIC_SUPABASE_URL=<your project URL>
@@ -135,15 +135,15 @@ docker compose exec postgres createdb -U postgres demo
 $env:SKILLFORGE_DATABASE_ADMIN_URL = "postgres://postgres:postgres@127.0.0.1:54329/demo"
 npm run db:migrate
 $env:SKILLFORGE_DATABASE_URL = "postgres://skillforge_app:skillforge-app-local-test-only@127.0.0.1:54329/demo"
-npm start
+npm run dev       # not npm start: that needs all five production settings and refuses the test sign-in
 Remove-Item Env:SKILLFORGE_DATABASE_URL, Env:SKILLFORGE_DATABASE_ADMIN_URL   # back to .env.local
 ```
 
 ## AI configuration (optional, paid)
 
-1. Create your settings file and open it:
+1. Open your settings file, `.env.local`. If it doesn't exist yet, create it from the example first; never overwrite one that exists:
    ```powershell
-   Copy-Item .env.example .env.local
+   if (-not (Test-Path .env.local)) { Copy-Item .env.example .env.local }   # keeps an existing .env.local
    notepad .env.local
    ```
 2. Set the provider, key and model (Claude is the tested choice), then save:
@@ -180,7 +180,7 @@ All settings are environment variables read on the server. Apart from the databa
 | --- | --- | --- |
 | `SKILLFORGE_DATABASE_URL` | unset (required) | PostgreSQL connection of the least-privileged `skillforge_app` role. The only database setting the app reads. A URL whose host is not loopback must use TLS: `?sslmode=require` (the default when `sslmode` is absent) or stronger; `disable`, `allow` and `prefer` are refused. |
 | `SKILLFORGE_DATABASE_ADMIN_URL` | unset | PostgreSQL owner/admin URL, used only by `npm run db:migrate` and `npm run db:setup-app-role`; never by the app. The same TLS rule applies. Local example: `postgres://postgres:postgres@127.0.0.1:54329/postgres` (the `compose.yaml` database; these credentials are local-only). |
-| `SKILLFORGE_APP_DB_PASSWORD` | unset | Password `npm run db:setup-app-role` gives the least-privileged `skillforge_app` login. Read only by that command; choose any local value, for example `local-dev-only`. |
+| `SKILLFORGE_APP_DB_PASSWORD` | unset | Password `npm run db:setup-app-role` gives the least-privileged `skillforge_app` login. Read only by that command. On the local Docker server use `skillforge-app-local-test-only`: the tests reset the cluster-wide password to that value, so any other local value stops working after a test run. A hosted database uses a strong random value (see `docs/DEPLOYMENT.md`). |
 | `SKILLFORGE_TEST_DATABASE_ADMIN_URL` | `postgres://postgres:postgres@127.0.0.1:54329/postgres` | PostgreSQL admin URL the tests use to create a fresh database per test. Start the database with `npm run db:up` first. |
 | `SKILLFORGE_ALLOWED_HOSTS` | unset | Extra host names the app answers to, comma-separated and without ports, such as a Tailscale MagicDNS name. `localhost` and IP addresses are always allowed, and on Vercel the deployment's own host names. |
 | `NEXT_PUBLIC_SUPABASE_URL` | unset | Your Supabase project URL, for sign-in. |
@@ -203,7 +203,7 @@ All settings are environment variables read on the server. Apart from the databa
 | `SKILLFORGE_AI_MAX_CONCURRENT` | `3` | Generations running at the same time across the whole site. |
 | `SKILLFORGE_AI_DISABLED` | unset | Set to `1` to make AI unavailable everywhere at once. `0` or unset leaves it on; any other value also pauses AI and logs a warning. Starter Trees keep working. |
 | `SKILLFORGE_AI_PREFETCH` | unset (off) | Set to exactly `next-skill` to write the Lesson and Quest of the one recommended next Skill in the background while you study the current one, so opening it is instant. Any other value is off. It makes paid calls for content you may not open; each call takes the same reservation, concurrency slot and content lease as any other, and counts toward every limit. Leave it off in production. |
-| `SKILLFORGE_AI_TIMEOUT_MS` | `60000` | Timeout of one AI call. The slowest Claude call so far took 28 s; 120000 leaves ample room. |
+| `SKILLFORGE_AI_TIMEOUT_MS` | `60000` | Timeout of one AI call. The slowest Claude call so far took about 43 s (a Boss Quest at effort `high`); 120000 leaves ample room. |
 | `SKILLFORGE_AI_MAX_OUTPUT_TOKENS_OUTLINE` | `8000` | Output limit for outline calls. Thinking tokens count toward all three limits. |
 | `SKILLFORGE_AI_MAX_OUTPUT_TOKENS_SKILL_CONTENT` | `12000` | Output limit for Skill content calls. |
 | `SKILLFORGE_AI_MAX_OUTPUT_TOKENS_BOSS_QUEST` | `16000` | Output limit for Boss Quest calls. |
@@ -211,7 +211,7 @@ All settings are environment variables read on the server. Apart from the databa
 | `SKILLFORGE_AI_FIXTURE_ENABLED` | unset | Test-only flag; `fixture` also needs it set to `1`. |
 | `SKILLFORGE_OFFER_SAMPLE` | unset | Set to `1` to list the sample tree outside production (browser tests). |
 | `SKILLFORGE_DIST_DIR` | `.next` | Build folder, so a second dev server can run beside the first. |
-| `SKILLFORGE_EVAL_CONFIRM` | unset | See "Evaluation" below. |
+| `SKILLFORGE_EVAL_CONFIRM` | unset | See the evaluation steps under [AI configuration](#ai-configuration-optional-paid). |
 | `SKILLFORGE_EVAL_SET` | unset | Unset runs the initial evaluation set; `full` runs the full set. |
 | `SKILLFORGE_EVAL_KEEP_RAW` | unset | Set to `1` to keep raw evaluation responses in `evaluation-raw/` (git-ignored). |
 | `SKILLFORGE_DEV_CACHE` | unset | Set to `off` to turn off the dev server's file cache (browser tests). |

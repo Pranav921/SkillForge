@@ -7,12 +7,12 @@
 # Environment variables for the PostgreSQL commands (local example values):
 #   SKILLFORGE_DATABASE_ADMIN_URL=postgres://postgres:postgres@127.0.0.1:54329/postgres
 #     owner/admin URL, used only by `npm run db:migrate` and `db:setup-app-role`
-#   SKILLFORGE_APP_DB_PASSWORD=<choose a local password>
-#     read only by `npm run db:setup-app-role` (sets the skillforge_app login)
+#   SKILLFORGE_APP_DB_PASSWORD=skillforge-app-local-test-only
+#     read only by `npm run db:setup-app-role` (sets the skillforge_app login);
+#     the tests reset this cluster-wide password to the same value, so keep it
 #   SKILLFORGE_TEST_DATABASE_ADMIN_URL=postgres://postgres:postgres@127.0.0.1:54329/postgres
 #     tests; this is also the default when unset
-#   SKILLFORGE_DATABASE_URL stays the runtime connection (ticket 02).
-# (.env.example should list these too; this run could not edit that file.)
+#   SKILLFORGE_DATABASE_URL is the runtime connection
 services:
   postgres:
     image: postgres:17-alpine

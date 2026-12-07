@@ -25,7 +25,8 @@ export default function PrivacyPage() {
         <h2 id="ai-heading">AI</h2>
         <p>
           When you build an Adventure from a Goal, your Goal and background are sent to the AI
-          provider (Anthropic) to generate its content. Later Lessons and Quests are generated the
+          provider configured for this site (Anthropic&apos;s Claude on this site) to generate its
+          content. Later Lessons and Quests are generated the
           same way, with the Adventure&apos;s Skill names, descriptions and Lessons. {APP_NAME} uses
           what it sends for nothing else.
         </p>
@@ -50,7 +51,9 @@ export default function PrivacyPage() {
             Account page
           </Link>
           . This removes your Adventures and progress and your sign-in account. AI usage records are
-          kept for cost totals, no longer linked to you.
+          kept for cost totals, no longer linked to you. Drafts of unsent Quest answers and
+          Reflections stay in this browser after deletion; to remove them, clear this site&apos;s
+          data in your browser&apos;s settings.
         </p>
       </section>
     </main>

@@ -121,6 +121,9 @@ describe("GitHub Actions workflows", () => {
     expect(migrate).toMatch(/^ {4}environment: production$/m);
     expect(runsScripts(migrate)).toEqual(["db:migrate"]);
     expect(migrate.match(/secrets\.\w+/g)).toEqual(["secrets.SKILLFORGE_DATABASE_ADMIN_URL"]);
+    expect(migrate).toContain(
+      "SKILLFORGE_DATABASE_CA_CERT: ${{ vars.SKILLFORGE_DATABASE_CA_CERT }}",
+    );
   });
 });
 
@@ -143,7 +146,8 @@ describe("npm run setup:check", () => {
   /** Runs the script itself, so no .env.local is read. */
   async function setupCheck(settings: Record<string, string>) {
     const env = { ...process.env };
-    for (const name of [...REQUIRED_SETTINGS, "SKILLFORGE_DATABASE_ADMIN_URL"]) delete env[name];
+    const optional = ["SKILLFORGE_DATABASE_ADMIN_URL", "SKILLFORGE_DATABASE_CA_CERT"];
+    for (const name of [...REQUIRED_SETTINGS, ...optional]) delete env[name];
     try {
       const { stdout, stderr } = await run(process.execPath, ["scripts/setup-check.mjs"], {
         env: { ...env, ...settings },
@@ -196,6 +200,23 @@ describe("npm run setup:check", () => {
     expect(output).toContain("not reachable");
     expect(output).not.toContain("value-password");
     expect(code).toBe(1);
+  });
+
+  it("says whether a hosted database has its certificate setting, names only", async () => {
+    // A weak sslmode is refused before connecting, so nothing is contacted.
+    const url = "postgres://skillforge_app:value-password@db.invalid:6543/x?sslmode=disable";
+    const check = (settings: Record<string, string>) =>
+      setupCheck({ ...VALUES, SKILLFORGE_DATABASE_URL: url, ...settings });
+    const without = await check({});
+    const given = await check({ SKILLFORGE_DATABASE_CA_CERT: "value-cert" });
+    expect(without.output).toContain("MISSING  SKILLFORGE_DATABASE_CA_CERT");
+    expect(given.output).toContain("present  SKILLFORGE_DATABASE_CA_CERT");
+    for (const { code, output } of [without, given]) {
+      expect(output).not.toMatch(/value-|db\.invalid/);
+      expect(code).toBe(1);
+    }
+    const local = await check({ SKILLFORGE_DATABASE_URL: t.pg.appUrl });
+    expect(local.output).not.toContain("SKILLFORGE_DATABASE_CA_CERT");
   });
 
   it("reports row-level security turned off", async () => {

@@ -9,7 +9,7 @@ import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import postgres from "postgres";
-import { databaseTls, insecureUrlMessage } from "./db-tls.mjs";
+import { CA_SETTING, databaseTls, refusalMessage } from "./db-tls.mjs";
 
 export const PG_MIGRATIONS_DIR = fileURLToPath(
   new URL("../../src/server/db/pg-migrations", import.meta.url),
@@ -22,8 +22,8 @@ const ADVISORY_LOCK_KEY = 727001001;
 
 /** One connection only: the session-level advisory lock lives on it. */
 function connect(url) {
-  const tls = databaseTls(url);
-  if (!tls) throw new Error(insecureUrlMessage("SKILLFORGE_DATABASE_ADMIN_URL"));
+  const tls = databaseTls(url, process.env[CA_SETTING]);
+  if (tls.refused) throw new Error(refusalMessage(tls.refused, "SKILLFORGE_DATABASE_ADMIN_URL"));
   return postgres(url, {
     ...tls,
     max: 1,

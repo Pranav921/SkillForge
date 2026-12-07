@@ -7,7 +7,7 @@
 import { readFileSync } from "node:fs";
 import { parseEnv } from "node:util";
 import postgres from "postgres";
-import { databaseTls, insecureUrlMessage } from "./lib/db-tls.mjs";
+import { CA_SETTING, databaseTls, refusalMessage } from "./lib/db-tls.mjs";
 
 const DAYS = 30;
 const ATTEMPTED_FOOTER =
@@ -15,17 +15,17 @@ const ATTEMPTED_FOOTER =
 const FOOTER =
   "Estimated from provider-reported tokens and SKILLFORGE_AI_PRICES. Your provider's billing shows the actual charge.";
 
-/** The admin URL: the environment, else `.env.local`. Only this setting is read. */
-function adminUrl() {
-  let url = process.env.SKILLFORGE_DATABASE_ADMIN_URL;
-  if (url === undefined) {
+/** One setting: the environment, else `.env.local`. Only the named one is read. */
+function setting(name) {
+  let value = process.env[name];
+  if (value === undefined) {
     try {
-      url = parseEnv(readFileSync(".env.local", "utf8")).SKILLFORGE_DATABASE_ADMIN_URL;
+      value = parseEnv(readFileSync(".env.local", "utf8"))[name];
     } catch (e) {
       if (e.code !== "ENOENT") throw e;
     }
   }
-  return url || undefined;
+  return value || undefined;
 }
 
 /** A sum that stays unknown (null) until something known is added. */
@@ -125,16 +125,16 @@ function reportLearners(rows) {
 }
 
 async function main() {
-  const url = adminUrl();
+  const url = setting("SKILLFORGE_DATABASE_ADMIN_URL");
   if (!url) {
     console.log(
       "SKILLFORGE_DATABASE_ADMIN_URL is not set (see .env.example). Nothing to report.",
     );
     return;
   }
-  const tls = databaseTls(url);
-  if (!tls) {
-    console.error(insecureUrlMessage("SKILLFORGE_DATABASE_ADMIN_URL"));
+  const tls = databaseTls(url, setting(CA_SETTING));
+  if (tls.refused) {
+    console.error(refusalMessage(tls.refused, "SKILLFORGE_DATABASE_ADMIN_URL"));
     process.exitCode = 1;
     return;
   }

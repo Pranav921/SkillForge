@@ -27,3 +27,4 @@ jobs:
       - run: npm run db:migrate
         env:
           SKILLFORGE_DATABASE_ADMIN_URL: ${{ secrets.SKILLFORGE_DATABASE_ADMIN_URL }}
+          SKILLFORGE_DATABASE_CA_CERT: ${{ vars.SKILLFORGE_DATABASE_CA_CERT }}

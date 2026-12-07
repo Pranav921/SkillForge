@@ -3,7 +3,7 @@
 // as `skillforge_app` with row-level security active. It reads no Learner data
 // and writes nothing. Exit code 0 only when everything is in place.
 import postgres from "postgres";
-import { databaseTls, insecureUrlMessage } from "./lib/db-tls.mjs";
+import { CA_SETTING, databaseTls, isHostedUrl, refusalMessage } from "./lib/db-tls.mjs";
 import { describeError } from "./lib/pg-migrate.mjs";
 
 // The same list as REQUIRED_SETTINGS in src/server/runtime-config.ts (tested).
@@ -23,6 +23,11 @@ for (const name of REQUIRED) {
   console.log(`  ${present(name) ? "present" : "MISSING"}  ${name}`);
   if (!present(name)) ok = false;
 }
+// Needed for a hosted database only. Whether its absence is a failure is the
+// TLS rule's call, in the database check below.
+if (present("SKILLFORGE_DATABASE_URL") && isHostedUrl(process.env.SKILLFORGE_DATABASE_URL.trim())) {
+  console.log(`  ${present(CA_SETTING) ? "present" : "MISSING"}  ${CA_SETTING}`);
+}
 if (present("SKILLFORGE_DATABASE_ADMIN_URL")) {
   console.log(
     "Note: SKILLFORGE_DATABASE_ADMIN_URL is set. It is for db:migrate and db:setup-app-role only; never give it to the running app.",
@@ -35,8 +40,8 @@ function fail(message) {
 }
 
 async function checkDatabase(url) {
-  const tls = databaseTls(url);
-  if (!tls) return fail(insecureUrlMessage("SKILLFORGE_DATABASE_URL"));
+  const tls = databaseTls(url, process.env[CA_SETTING]);
+  if (tls.refused) return fail(refusalMessage(tls.refused, "SKILLFORGE_DATABASE_URL"));
   let sql;
   try {
     sql = postgres(url, { ...tls, max: 1, prepare: false, connect_timeout: 10, onnotice: () => {} });

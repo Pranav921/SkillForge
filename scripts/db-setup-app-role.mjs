@@ -1,7 +1,7 @@
 // `npm run db:setup-app-role`: lets the `skillforge_app` role log in, with the
 // password from SKILLFORGE_APP_DB_PASSWORD, using SKILLFORGE_DATABASE_ADMIN_URL.
 // Run it after `npm run db:migrate`. It prints neither value.
-import { databaseTls, insecureUrlMessage } from "./lib/db-tls.mjs";
+import { CA_SETTING, databaseTls, refusalMessage } from "./lib/db-tls.mjs";
 import { describeError, setAppRolePassword } from "./lib/pg-migrate.mjs";
 
 const url = process.env.SKILLFORGE_DATABASE_ADMIN_URL;
@@ -12,8 +12,9 @@ if (!url || !password) {
   );
   process.exit(1);
 }
-if (!databaseTls(url)) {
-  console.error(insecureUrlMessage("SKILLFORGE_DATABASE_ADMIN_URL"));
+const { refused } = databaseTls(url, process.env[CA_SETTING]);
+if (refused) {
+  console.error(refusalMessage(refused, "SKILLFORGE_DATABASE_ADMIN_URL"));
   process.exit(1);
 }
 

@@ -1,3 +1,4 @@
+import { rootCertificates } from "node:tls";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { loadAiConfig } from "./ai/config";
 import { loadAuthConfig } from "./auth/config";
@@ -15,6 +16,7 @@ vi.mock("./auth/session", () => ({ getCurrentUser: async () => auth.user }));
 const GOOD: Record<string, string> = {
   NODE_ENV: "production",
   SKILLFORGE_DATABASE_URL: "postgres://skillforge_app.abc123:pw-value@pooler.invalid:6543/postgres",
+  SKILLFORGE_DATABASE_CA_CERT: rootCertificates[0],
   NEXT_PUBLIC_SUPABASE_URL: "https://abc123.supabase.co",
   NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_test-value",
   SUPABASE_SECRET_KEY: "test-secret-value",
@@ -71,6 +73,25 @@ describe("production configuration check", () => {
     expect(lines).toHaveLength(1);
     expect(lines[0]).toContain(name);
     expect(lines[0]).not.toContain(value);
+  });
+
+  it("reports a hosted database without a usable certificate by that setting, in one line", () => {
+    for (const value of [undefined, "", "garbage-value"]) {
+      const { problems, lines } = check({ ...GOOD, SKILLFORGE_DATABASE_CA_CERT: value });
+      expect(problems).toEqual(["SKILLFORGE_DATABASE_CA_CERT"]);
+      expect(lines).toEqual([
+        "[skillforge:config] SKILLFORGE_DATABASE_CA_CERT is missing or malformed.",
+      ]);
+    }
+  });
+
+  it("needs no certificate for a loopback database", () => {
+    const env = {
+      ...GOOD,
+      SKILLFORGE_DATABASE_URL: "postgres://skillforge_app:pw@127.0.0.1:54329/postgres",
+      SKILLFORGE_DATABASE_CA_CERT: undefined,
+    };
+    expect(check(env)).toEqual({ problems: [], lines: [] });
   });
 
   it("logs each line once however often it is checked", () => {

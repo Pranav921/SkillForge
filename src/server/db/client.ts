@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import { drizzle, type PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import postgres, { type Sql } from "postgres";
-import { databaseTls, insecureUrlMessage } from "../../../scripts/lib/db-tls.mjs";
+import { CA_SETTING, databaseTls, refusalMessage } from "../../../scripts/lib/db-tls.mjs";
 import * as schema from "./schema";
 
 export type AppDb = PostgresJsDatabase<typeof schema>;
@@ -31,14 +31,15 @@ export function databaseUrl(): string {
  * nothing is migrated here. `prepare: false` keeps it working behind a
  * transaction-mode pooler; the pool is small and idle connections close soon.
  * Errors are not given the URL: callers must not log the options.
- * A host other than loopback is reached over TLS only (scripts/lib/db-tls.mjs).
+ * A host other than loopback is reached over verified TLS only
+ * (scripts/lib/db-tls.mjs).
  */
 export function openDatabase(
   url: string,
   options: { max?: number; idleTimeout?: number } = {},
 ): Database {
-  const tls = databaseTls(url);
-  if (!tls) throw new Error(insecureUrlMessage("SKILLFORGE_DATABASE_URL"));
+  const tls = databaseTls(url, process.env[CA_SETTING]);
+  if (tls.refused) throw new Error(refusalMessage(tls.refused, "SKILLFORGE_DATABASE_URL"));
   const client = postgres(url, {
     ...tls,
     max: options.max ?? 5,

@@ -1,12 +1,18 @@
 // The one TLS rule for PostgreSQL connections, shared by the app and the npm
-// scripts. Pure: it reads the URL and nothing else, and connects to nothing.
+// scripts. Pure: it reads its arguments and nothing else (no environment, file
+// or connection).
 //
-// postgres.js uses TLS only when told to, so a host other than loopback gets
-// `ssl: "require"` (encrypted; the server certificate is not verified) unless
-// the URL already asks for TLS.
+// A host other than loopback is reached only over TLS that verifies the
+// server: its certificate chain and host name, against the CA the caller
+// supplies, or against the system's CAs when the URL already asks for that.
+import { X509Certificate } from "node:crypto";
+
+/** The setting callers read the CA certificate (PEM) from. */
+export const CA_SETTING = "SKILLFORGE_DATABASE_CA_CERT";
 
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1"]);
 const ENCRYPTED_MODES = new Set(["require", "verify-ca", "verify-full"]);
+const VERIFYING_MODES = new Set(["verify-ca", "verify-full"]);
 
 /** Hosts and query of a URL, read the way postgres.js 3.4 reads them. */
 function parse(url) {
@@ -21,38 +27,68 @@ function parse(url) {
   return { hosts, searchParams };
 }
 
-/**
- * The TLS options to give `postgres(url, …)`, or null when the URL asks for a
- * connection that may be unencrypted (`sslmode=disable`, `allow`, `prefer` or
- * any other value) to a host that is not loopback: do not connect then.
- *
- * @param {string} url
- * @returns {{ ssl?: "require" } | null}
- */
-export function databaseTls(url) {
-  let parsed;
+/** The parsed URL, or null when it cannot be read (then it counts as hosted). */
+function tryParse(url) {
   try {
-    parsed = parse(url);
+    return parse(url);
   } catch {
-    // postgres.js will reject it too; never as an unencrypted connection.
-    return { ssl: "require" };
+    return null;
   }
-  if (parsed.hosts.every((host) => LOOPBACK_HOSTS.has(host))) return {};
-  // postgres.js takes the last of a repeated parameter.
-  const last = (name) => parsed.searchParams.getAll(name).at(-1);
-  const mode = last("sslmode");
-  if (mode) return ENCRYPTED_MODES.has(mode) ? {} : null;
-  // postgres.js turns this into `verify-full`.
-  if (last("sslrootcert") === "system") return {};
-  // `ssl=verify-…` is stronger than the default, so it is not replaced.
-  return last("ssl")?.startsWith("verify-") ? {} : { ssl: "require" };
+}
+
+const isLoopback = (parsed) => !!parsed && parsed.hosts.every((h) => LOOPBACK_HOSTS.has(h));
+
+/** Whether the TLS rule applies to this URL: any host that is not loopback. */
+export function isHostedUrl(url) {
+  return !isLoopback(tryParse(url));
+}
+
+/** Whether the first certificate of the PEM text is a CA's. */
+function isCaCertificate(pem) {
+  try {
+    return new X509Certificate(pem).ca;
+  } catch {
+    return false;
+  }
 }
 
 /**
- * The fixed refusal message: it names the setting, never its value.
+ * The TLS options to give `postgres(url, …)`, or why not to connect at all:
+ * `refused: "url"` when the URL may connect unencrypted (`sslmode=disable`,
+ * `allow`, `prefer` or any other value), `refused: "ca"` when the server could
+ * not be verified (no certificate, or one that is not a CA's).
  *
- * @param {string} setting
+ * @param {string} url
+ * @param {string | undefined} caCert The value of `SKILLFORGE_DATABASE_CA_CERT`.
+ * @returns {{ ssl?: { ca: string, rejectUnauthorized: true }, refused?: undefined }
+ *   | { refused: "url" | "ca", ssl?: undefined }}
  */
-export function insecureUrlMessage(setting) {
-  return `${setting} must use TLS for a host that is not loopback: end it with ?sslmode=require.`;
+export function databaseTls(url, caCert) {
+  const parsed = tryParse(url);
+  if (isLoopback(parsed)) return {};
+  // postgres.js takes the last of a repeated parameter.
+  const last = (name) => parsed?.searchParams.getAll(name).at(-1);
+  const mode = last("sslmode");
+  if (mode && !ENCRYPTED_MODES.has(mode)) return { refused: "url" };
+  // Hosting UIs that cannot hold several lines give literal `\n`s.
+  const ca = (caCert ?? "").replaceAll("\\n", "\n").trim();
+  if (ca) {
+    return isCaCertificate(ca) ? { ssl: { ca, rejectUnauthorized: true } } : { refused: "ca" };
+  }
+  // What postgres.js would use: `sslrootcert=system` means `verify-full`, and
+  // `sslmode` replaces `ssl`.
+  const asked = last("sslrootcert") === "system" ? "verify-full" : mode || last("ssl");
+  return VERIFYING_MODES.has(asked) ? {} : { refused: "ca" };
+}
+
+/**
+ * The fixed refusal message: it names the setting at fault, never a value.
+ *
+ * @param {"url" | "ca"} refused
+ * @param {string} urlSetting The setting the URL came from.
+ */
+export function refusalMessage(refused, urlSetting) {
+  return refused === "ca"
+    ? `${CA_SETTING} is missing or is not a CA certificate: a database host that is not loopback needs the PEM certificate of the CA that signed its server certificate. Supabase offers it under Database Settings, SSL Configuration.`
+    : `${urlSetting} must use TLS for a host that is not loopback: end it with ?sslmode=require.`;
 }

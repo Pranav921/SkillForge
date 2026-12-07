@@ -34,15 +34,18 @@ Vercel deploys as soon as the repository is imported (step 4), and again on ever
    - **Session pooler** (port 5432), the admin URL: `postgres://postgres.<ref>:<database password>@<pooler host>:5432/postgres?sslmode=require`. Use it for migrations and backups. The direct connection is IPv6-only on the free plan, which GitHub's runners can't reach.
    - **Transaction pooler** (port 6543), the app URL. Change its user to `skillforge_app.<ref>` and its password to the app password you create next: `postgres://skillforge_app.<ref>:<app password>@<pooler host>:6543/postgres?sslmode=require`.
 
-   Both URLs end in `?sslmode=require`. Then, **before the first deploy**, open Settings, then Database, then SSL Configuration, and turn on **"Enforce SSL on incoming connections"**. This restarts the database. It covers the shared pooler, including the pooler's connection to PostgreSQL ([Supabase's guide](https://supabase.com/docs/guides/platform/ssl-enforcement)).
+   Both URLs end in `?sslmode=require`. Then, **before the first deploy**, open Settings, then Database, then SSL Configuration, and:
+   - turn on **"Enforce SSL on incoming connections"**. This restarts the database. It covers the shared pooler, including the pooler's connection to PostgreSQL ([Supabase's guide](https://supabase.com/docs/guides/platform/ssl-enforcement));
+   - choose **"Download certificate"**. This is the certificate of Supabase's own CA (public, not a secret). SkillForge checks the database server's certificate and host name against it, and refuses to connect to a hosted server without it. Its whole text, `BEGIN` and `END` lines included, is the value of `SKILLFORGE_DATABASE_CA_CERT`. Each Supabase project's value comes from its own dashboard.
 5. Create the schema and the app role from your computer (PowerShell; use a long random app password made of letters and digits, so it needs no URL encoding):
    ```powershell
+   $env:SKILLFORGE_DATABASE_CA_CERT = Get-Content -Raw "<path to the downloaded certificate>"
    $env:SKILLFORGE_DATABASE_ADMIN_URL = "<admin URL>"
    $env:SKILLFORGE_APP_DB_PASSWORD = "<app password>"
    npm ci
    npm run db:migrate
    npm run db:setup-app-role
-   Remove-Item Env:SKILLFORGE_DATABASE_ADMIN_URL, Env:SKILLFORGE_APP_DB_PASSWORD
+   Remove-Item Env:SKILLFORGE_DATABASE_ADMIN_URL, Env:SKILLFORGE_APP_DB_PASSWORD, Env:SKILLFORGE_DATABASE_CA_CERT
    ```
 6. **Data API:** keep `skillforge` out of the exposed schemas (Project Settings, Data API). SkillForge does not use the Data API.
 7. **Keys:** under API Keys, copy the project URL, the **publishable** key and a **secret** key.
@@ -70,7 +73,7 @@ Vercel deploys as soon as the repository is imported (step 4), and again on ever
 1. **Import** the GitHub repository (framework: Next.js; keep the default build command). Set the Node.js version to 24.x.
 2. Set the function **region** next to the Supabase region, and keep Fluid compute on (the AI routes ask for 300 s).
 3. Keep **Automatically expose System Environment Variables** on: the app allows its own host names from them, and answers 403 to others.
-4. Add the **environment variables** from the table below, Production and Preview separately, and `SKILLFORGE_AI_DISABLED=1` in both (it keeps AI off whatever else is set). Mark secrets as Sensitive. Do this during the import, as step 0 explains.
+4. Add the **environment variables** from the table below, Production and Preview separately, and `SKILLFORGE_AI_DISABLED=1` in both (it keeps AI off whatever else is set). Mark secrets as Sensitive. Set `SKILLFORGE_DATABASE_CA_CERT` in both Production and Preview, each with its own project's certificate (step 1.4); pasting it as several lines is fine. Do this during the import, as step 0 explains.
 5. **Cron secret:** set `CRON_SECRET` to a random value of at least 16 characters, for example
    `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`.
    Vercel sends it with the daily cron from `vercel.json`.
@@ -88,7 +91,7 @@ Vercel deploys as soon as the repository is imported (step 4), and again on ever
 ### 6. GitHub Actions
 
 - CI (`.github/workflows/ci.yml`) needs no setup and no secret.
-- For migrations from GitHub: Settings, Environments, create **`production`**, add yourself as a required reviewer, limit it to the `main` branch, and add the environment secret `SKILLFORGE_DATABASE_ADMIN_URL` (the session-pooler admin URL).
+- For migrations from GitHub: Settings, Environments, create **`production`**, add yourself as a required reviewer, limit it to the `main` branch, and add the environment secret `SKILLFORGE_DATABASE_ADMIN_URL` (the session-pooler admin URL) and the environment **variable** `SKILLFORGE_DATABASE_CA_CERT` (the certificate from step 1.4; it is public, so it is not a secret).
 - Run it from Actions, "Migrate production database", Run workflow. GitHub shows that button only once the workflow file is on the default branch.
 - **Alternative:** run `npm run db:migrate` on your computer with the admin URL, as in step 1.5.
 
@@ -99,6 +102,7 @@ Migrations never run during a build, a deploy or a request. Apply a new one **be
 | Variable | Local | CI | Vercel Preview | Vercel Production |
 | --- | --- | --- | --- | --- |
 | `SKILLFORGE_DATABASE_URL` | local `skillforge_app` URL | set by the tests | staging app URL | production app URL (port 6543) |
+| `SKILLFORGE_DATABASE_CA_CERT` | unset (loopback needs none) | unset | staging CA certificate | production CA certificate |
 | `NEXT_PUBLIC_SUPABASE_URL` | optional for `npm run dev`; required for `npm start` | unset | staging | production |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | optional for `npm run dev`; required for `npm start` | unset | staging | production |
 | `SUPABASE_SECRET_KEY` | optional for `npm run dev`; required for `npm start` | unset | staging | production |
@@ -110,7 +114,7 @@ Migrations never run during a build, a deploy or a request. Apply a new one **be
 | `SKILLFORGE_DATABASE_ADMIN_URL` | for the database commands | throwaway | **never** | **never** |
 | `SKILLFORGE_AUTH_PROVIDER`, `SKILLFORGE_AUTH_TEST_ENABLED`, `SKILLFORGE_AI_FIXTURE_ENABLED` | test only | set by the tests | unset | unset |
 
-The first five are **required** in a production build: if one is missing or malformed, protected pages show the error view and the log names the variable. Without a staging project, leave Preview unconfigured: public pages work and protected ones show the error view. The README lists every optional setting; leave `SKILLFORGE_AI_PREFETCH` unset.
+`SKILLFORGE_DATABASE_URL`, the three Supabase settings and `CRON_SECRET` are **required** in a production build, and so is `SKILLFORGE_DATABASE_CA_CERT` when the database is hosted: if one is missing or malformed, protected pages show the error view and the log names the variable. Without a staging project, leave Preview unconfigured: public pages work and protected ones show the error view. The README lists every optional setting; leave `SKILLFORGE_AI_PREFETCH` unset.
 
 To check a set of values from your computer (it prints names, never values):
 

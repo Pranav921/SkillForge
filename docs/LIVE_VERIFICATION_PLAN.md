@@ -9,6 +9,7 @@ Before starting, finish [DEPLOYMENT.md](DEPLOYMENT.md) steps 1–4 with `SKILLFO
 - Run `npm run setup:check` with the production values: every name present, and "reachable as skillforge_app, row-level security active" through the transaction pooler (port 6543, user `skillforge_app.<ref>`).
 - `GET /api/health` with the cron secret returns 200; without it, 401.
 - With "Enforce SSL on incoming connections" on, connect with `psql` and the app URL (the app's connection: `skillforge_app`, port 6543, `?sslmode=require`) and run `SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid();`. It must return `true`.
+- Server verification: run `npm run setup:check` again from your computer, with `SKILLFORGE_DATABASE_CA_CERT` set to a CA certificate that did **not** sign the database's certificate (any other public root CA). It must say "not reachable" with a certificate error code (such as `SELF_SIGNED_CERT_IN_CHAIN`) and exit non-zero. With the right certificate it passes again.
 - Load the Dashboard and a Skill Tree repeatedly in two browsers: no connection errors in the logs.
 
 ## 2. RLS on the hosted database (free)

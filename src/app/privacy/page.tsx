@@ -25,7 +25,7 @@ export default function PrivacyPage() {
         <h2 id="ai-heading">AI</h2>
         <p>
           When you build an Adventure from a Goal, your Goal and background are sent to the AI
-          provider configured for this site (Anthropic&apos;s Claude on this site) to generate its
+          provider configured for this site (Anthropic&apos;s Claude) to generate its
           content. Later Lessons and Quests are generated the
           same way, with the Adventure&apos;s Skill names, descriptions and Lessons. {APP_NAME} uses
           what it sends for nothing else.

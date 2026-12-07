@@ -53,7 +53,7 @@ async function SignInOptions({
   return (
     <>
       {error !== undefined && (
-        <p role="alert">
+        <p role="alert" className="notice-error">
           {typeof error === "string" && Object.hasOwn(ERRORS, error) ? ERRORS[error] : OTHER_ERROR}
         </p>
       )}

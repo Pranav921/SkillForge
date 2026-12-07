@@ -45,7 +45,7 @@ async function AccountDetails({
         : "Unknown";
   return (
     <>
-      {error === "removal" && <p role="alert">{ACCOUNT_REMOVAL_INCOMPLETE_MESSAGE}</p>}
+      {error === "removal" && <p role="alert" className="notice-error">{ACCOUNT_REMOVAL_INCOMPLETE_MESSAGE}</p>}
       <p>Signed in as {user.name}.</p>
       <SignOutForm className="btn btn-secondary" />
       <section aria-labelledby="stored-heading" className="card flex flex-col gap-3">

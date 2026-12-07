@@ -260,7 +260,7 @@ npm run lint
 npm run build
 npm run scan:secrets              # builds with sentinel secrets and checks the browser bundle
 npx playwright install chromium   # once per machine, before the first browser test run
-npm run test:e2e                  # Playwright browser tests, about 30–40 minutes
+npm run test:e2e                  # Playwright browser tests, about 40–45 minutes
 ```
 
 GitHub Actions (`.github/workflows/ci.yml`) runs the same checks on pull requests and on pushes to `main` and `public-release`, with no secret and no paid key.

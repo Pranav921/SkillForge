@@ -1297,6 +1297,8 @@ test("saves the sign-in and account states for the UI review", async ({ page }) 
 const PUBLIC_STATES = [
   "landing-hero",
   "landing-full",
+  "landing-look-inside",
+  "landing-graph-loading",
   "demo-tree-graph",
   "demo-tree-list",
   "demo-skill",
@@ -1318,11 +1320,15 @@ test("saves the public page states for the UI review", async ({ page }) => {
     action: string,
     result: string,
     fullPage = false,
+    /** Only this element, not the window. */
+    element?: Locator,
   ) {
     const { width, height } = page.viewportSize()!;
     const file = saved.has(state) ? `${state}-${width}.png` : `${state}.png`;
     saved.add(state);
-    await page.screenshot({ path: path.join(OUT_DIR, file), animations: "disabled", fullPage });
+    const options = { path: path.join(OUT_DIR, file), animations: "disabled" } as const;
+    if (element) await element.screenshot(options);
+    else await page.screenshot({ ...options, fullPage });
     captures.push({
       file,
       state,
@@ -1363,8 +1369,31 @@ test("saves the public page states for the UI review", async ({ page }) => {
       await loadImages();
       await settle(page, node);
       await capture("landing-full", "Scrolled the whole landing page", "Every section", true);
+      await capture(
+        "landing-look-inside",
+        'Scrolled to "A look inside"',
+        "Screenshots with captions",
+        false,
+        page.getByRole("region", { name: "A look inside" }),
+      );
     }
   }
+
+  // Still on the phone. Scripts wait, so the loading placeholder stays on screen.
+  let release = () => {};
+  const released = new Promise<void>((resolve) => (release = resolve));
+  await page.route(/\.js(\?|$)/, async (route) => {
+    await released;
+    await route.continue();
+  });
+  await page.goto("/", { waitUntil: "commit" });
+  const placeholder = page.getByText("Loading the graph…");
+  await expect(placeholder).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  await placeholder.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await capture("landing-graph-loading", "Opened / with scripts held", "Loading placeholder");
+  release();
+  await page.unrouteAll({ behavior: "wait" });
 
   for (const viewport of [DESKTOP, PHONE]) {
     await page.setViewportSize(viewport);

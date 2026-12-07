@@ -1824,11 +1824,33 @@ h1.landing-title {
 .landing-graph .skill-graph-wrap:not(.skill-graph-fullscreen) .skill-graph {
   height: 30rem;
 }
-.landing-shot {
-  width: 100%;
-  height: auto;
+/* The loading placeholder and the graph take the same height, so nothing shifts. */
+.landing-graph-slot {
+  height: 30rem;
+}
+.landing-graph-slot > [role="status"] {
+  display: grid;
+  height: 100%;
+  place-items: center;
+}
+.landing-graph .skill-graph-wrap:not(.skill-graph-fullscreen) {
+  margin: 0;
+}
+/* A one-finger swipe over the preview scrolls the page. */
+.landing-graph .skill-graph-wrap:not(.skill-graph-fullscreen) .react-flow__pane {
+  touch-action: pan-y pinch-zoom;
+}
+.landing-shot-frame {
+  position: relative;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
   border: 1px solid var(--color-line);
   border-radius: 0.75rem;
+}
+.landing-shot {
+  position: absolute;
+  max-width: none;
+  height: auto;
 }
 
 .demo-notice {

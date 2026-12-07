@@ -471,6 +471,7 @@ function SkillGraphCanvas({
   hasNextStep,
   legendSlot,
   readOnlyBase,
+  embedded = false,
 }: SkillGraphProps) {
   const [lockedId, setLockedId] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -480,7 +481,7 @@ function SkillGraphCanvas({
   /** True once full screen is left; leaving the page while in full screen keeps it false. */
   const restoreScroll = useRef(false);
   /** Which view is worked out again when the canvas changes size. */
-  const viewMode = useRef<"next" | "whole">("next");
+  const viewMode = useRef<"next" | "whole" | null>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const [ready, setReady] = useState(false);
   const { setViewport, zoomIn, zoomOut } = useReactFlow();
@@ -665,10 +666,14 @@ function SkillGraphCanvas({
     const container = containerRef.current;
     if (!ready || !measured || !container) return;
     // An observer reports the size once on starting, which gives the opening view.
-    const observer = new ResizeObserver(() => showViewRef.current(viewMode.current, 0));
+    const observer = new ResizeObserver(() => {
+      // An embedded graph opens on a phone with the whole tree, so no card is cut off.
+      const opening = embedded && window.innerWidth <= 640 ? "whole" : "next";
+      showViewRef.current(viewMode.current ?? opening, 0);
+    });
     observer.observe(container);
     return () => observer.disconnect();
-  }, [ready, measured, boxes]);
+  }, [ready, measured, boxes, embedded]);
 
   // Full screen is a fixed overlay over the window, so it works without the browser
   // Fullscreen API.
@@ -736,6 +741,9 @@ function SkillGraphCanvas({
       }
     };
   }, [fullScreen]);
+
+  /** In the page, an embedded graph leaves drags and the wheel to the page. */
+  const pageGestures = embedded && !fullScreen;
 
   const locked = lockedId ? skills.find((s) => s.id === lockedId) : null;
   const remaining = locked
@@ -833,8 +841,8 @@ function SkillGraphCanvas({
             edgesFocusable={false}
             aria-label="Skill Tree graph"
             nodesConnectable={false}
-            panOnDrag
-            zoomOnScroll
+            panOnDrag={!pageGestures}
+            zoomOnScroll={!pageGestures}
             // In the page view the wheel scrolls the page; zoom uses the controls, pinch
             // or Ctrl+wheel. In full screen the wheel may zoom.
             preventScrolling={fullScreen}
@@ -871,6 +879,8 @@ interface SkillGraphProps {
   hasNextStep: boolean;
   /** Where the legend goes in the page view. */
   legendSlot: HTMLElement | null;
+  /** A preview inside a longer page: no drag panning or wheel zoom outside full screen. */
+  embedded?: boolean;
 }
 
 export default function SkillGraph(props: SkillGraphProps) {

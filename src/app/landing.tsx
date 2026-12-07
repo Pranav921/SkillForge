@@ -4,9 +4,6 @@ import { ACCOUNT_DELETED_MESSAGE } from "@/lib/account";
 import { APP_NAME } from "@/lib/app-info";
 import aiLesson from "../../docs/screenshots/ai-lesson.png";
 import bossVictory from "../../docs/screenshots/boss-victory.png";
-import dashboard from "../../docs/screenshots/dashboard.png";
-import firstVisit from "../../docs/screenshots/first-visit.png";
-import practicalSteps from "../../docs/screenshots/practical-steps.png";
 import quizResult from "../../docs/screenshots/quiz-result.png";
 import skillTreeGraph from "../../docs/screenshots/skill-tree-graph.png";
 import { SkillGraph } from "./adventures/[adventureId]/skill-tree-views";
@@ -21,15 +18,33 @@ const STEPS = [
   ["XP, Levels, Boss Quest", "Earn XP, level up, then beat the Boss Quest to conquer it."],
 ];
 
+/** Each is cropped to its content (in screenshot pixels, 4:3), so its text stays readable. */
 const SCREENSHOTS = [
-  [skillTreeGraph, "A Python Basics Skill Tree with one Available Skill above Locked Skills"],
-  [aiLesson, "An AI-written Lesson with its learning objectives and a notice about mistakes"],
-  [quizResult, "A Knowledge Quest result explaining why each chosen answer was incorrect"],
-  [practicalSteps, "A Practical Quest with its task written as steps"],
-  [bossVictory, "A conquered Boss Quest awarding bonus XP and a new Level"],
-  [dashboard, "The Dashboard showing Adventures and their progress"],
-  [firstVisit, "A first visit, with Starter Trees ready to start"],
-] as const;
+  {
+    image: skillTreeGraph,
+    alt: "A Python Basics Skill Tree with one Available Skill above Locked Skills",
+    caption: "Skills unlock in Prerequisite order",
+    crop: { x: 336, y: 320, width: 768 },
+  },
+  {
+    image: aiLesson,
+    alt: "An AI-written Lesson with its learning objectives and a notice about mistakes",
+    caption: "An AI-written Lesson",
+    crop: { x: 432, y: 416, width: 576 },
+  },
+  {
+    image: quizResult,
+    alt: "A Knowledge Quest result explaining why each chosen answer was incorrect",
+    caption: "A Knowledge Quest explains wrong answers",
+    crop: { x: 432, y: 24, width: 576 },
+  },
+  {
+    image: bossVictory,
+    alt: "A conquered Boss Quest awarding bonus XP and a new Level",
+    caption: "Conquering the Boss Quest",
+    crop: { x: 432, y: 372, width: 576 },
+  },
+];
 
 /** `/` for a signed-out visitor. Static: no session, database or AI. */
 export function Landing({ deleted }: { deleted: boolean }) {
@@ -59,17 +74,20 @@ export function Landing({ deleted }: { deleted: boolean }) {
         </div>
         <section aria-labelledby="example-heading" className="card landing-graph">
           <h2 id="example-heading">Example Skill Tree: {example.name}</h2>
-          <SkillGraph
-            adventureId="demo"
-            readOnlyBase={DEMO_SKILL_BASE}
-            adventureName={example.name}
-            progress={example.progress}
-            skills={example.skills}
-            boss={{ name: example.boss.name, state: example.boss.state, conquered: false }}
-            nextSkillId={example.nextSkill?.id}
-            hasNextStep
-            legendSlot={null}
-          />
+          <div className="landing-graph-slot">
+            <SkillGraph
+              embedded
+              adventureId="demo"
+              readOnlyBase={DEMO_SKILL_BASE}
+              adventureName={example.name}
+              progress={example.progress}
+              skills={example.skills}
+              boss={{ name: example.boss.name, state: example.boss.state, conquered: false }}
+              nextSkillId={example.nextSkill?.id}
+              hasNextStep
+              legendSlot={null}
+            />
+          </div>
         </section>
       </div>
 
@@ -114,17 +132,27 @@ export function Landing({ deleted }: { deleted: boolean }) {
       <section aria-labelledby="screens-heading" className="flex flex-col gap-4">
         <h2 id="screens-heading">A look inside</h2>
         <ul className="grid gap-4 md:grid-cols-2">
-          {SCREENSHOTS.map(([image, alt]) => (
+          {SCREENSHOTS.map(({ image, alt, caption, crop }) => (
             <li key={alt}>
-              <Image
-                src={image}
-                alt={alt}
-                // Every screenshot is this size; unit tests import them as bare paths.
-                width={1440}
-                height={900}
-                sizes="(min-width: 48rem) 34rem, 100vw"
-                className="landing-shot"
-              />
+              <figure className="flex flex-col gap-2">
+                <div className="landing-shot-frame">
+                  <Image
+                    src={image}
+                    alt={alt}
+                    // Every screenshot is this size; unit tests import them as bare paths.
+                    width={1440}
+                    height={900}
+                    sizes="(min-width: 48rem) 90rem, 250vw"
+                    className="landing-shot"
+                    style={{
+                      width: `${(1440 / crop.width) * 100}%`,
+                      left: `${(-crop.x / crop.width) * 100}%`,
+                      top: `${(-crop.y / (crop.width * 0.75)) * 100}%`,
+                    }}
+                  />
+                </div>
+                <figcaption>{caption}</figcaption>
+              </figure>
             </li>
           ))}
         </ul>

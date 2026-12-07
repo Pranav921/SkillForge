@@ -287,6 +287,16 @@ export async function learnerContext(
 // ------------------------------------------------------------------ AI usage
 
 /**
+ * `SKILLFORGE_AI_PRICES` for tests that run a paid provider's adapter or a mock
+ * in its place: without a price the default spend cap makes AI unavailable.
+ */
+export const TEST_AI_PRICES = JSON.stringify({
+  "gemini-3.8-flash": { inputPerMTok: 0, outputPerMTok: 0 },
+  "claude-sonnet-4-6": { inputPerMTok: 0, outputPerMTok: 0 },
+  "claude-sonnet-5-5": { inputPerMTok: 0, outputPerMTok: 0 },
+});
+
+/**
  * Empties every AI usage table (the day's global totals, the per-Learner counters
  * and the leases), so a test starts with the full daily allowance. `db` is the
  * owner database of `createTestDatabase()`.

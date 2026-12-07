@@ -134,7 +134,7 @@ Remove-Item Env:SKILLFORGE_DATABASE_URL, Env:SKILLFORGE_DATABASE_ADMIN_URL   # b
    SKILLFORGE_ANTHROPIC_MODEL=claude-sonnet-5-5
    SKILLFORGE_AI_PRICES={"claude-sonnet-5-5":{"inputPerMTok":2,"outputPerMTok":10}}
    ```
-   `.env.local` is git-ignored; never commit a key.
+   A real provider needs `SKILLFORGE_AI_PRICES` for its model while the daily spend cap is above 0 (the default is 3.00 USD); without it, AI is unavailable. `.env.local` is git-ignored; never commit a key.
 3. Restart the app (`npm run build` and `npm start` again for production).
 
 What to expect with Claude Sonnet 5.5 ($2 / $10 per million input/output tokens):
@@ -173,16 +173,16 @@ All settings are server-side environment variables, and none is needed to run th
 | `SKILLFORGE_ANTHROPIC_EFFORT` | `medium` | How much effort Claude puts into an answer: `low`, `medium`, `high`, `xhigh` or `max`. `default` sends no effort, so Anthropic's own default applies. Any other value makes Anthropic unavailable. |
 | `SKILLFORGE_AI_DAILY_CAP` | `150` | Maximum provider calls per UTC day for the whole site (all Learners). A whole number, 0 or more; `0` refuses every call. |
 | `SKILLFORGE_AI_DAILY_CAP_PER_LEARNER` | `25` | Maximum provider calls per Learner per UTC day. |
-| `SKILLFORGE_AI_DAILY_BUDGET_USD` | `3.00` | Maximum **estimated** spend per UTC day for the whole site, in USD (a decimal). `0` refuses every call. If you set it above 0, `SKILLFORGE_AI_PRICES` must have a price for the model, or AI is unavailable (a configuration message is logged). The figure is an estimate from reported tokens, never a bill. |
+| `SKILLFORGE_AI_DAILY_BUDGET_USD` | `3.00` | Maximum **estimated** spend per UTC day for the whole site, in USD (a decimal). `0` refuses every call. While it is above 0 (the default), a real provider needs a price for its model in `SKILLFORGE_AI_PRICES`, or AI is unavailable (a configuration message is logged). The figure is an estimate from reported tokens, never a bill. |
 | `SKILLFORGE_AI_MAX_CONCURRENT_PER_LEARNER` | `1` | Generations one Learner can run at the same time. A busy request is told so and sends nothing. |
 | `SKILLFORGE_AI_MAX_CONCURRENT` | `3` | Generations running at the same time across the whole site. |
-| `SKILLFORGE_AI_DISABLED` | unset | Set to exactly `1` to make AI unavailable everywhere at once. Starter Trees keep working. |
+| `SKILLFORGE_AI_DISABLED` | unset | Set to `1` to make AI unavailable everywhere at once. `0` or unset leaves it on; any other value also pauses AI and logs a warning. Starter Trees keep working. |
 | `SKILLFORGE_AI_PREFETCH` | unset (off) | Set to exactly `next-skill` to write the Lesson and Quest of the one recommended next Skill in the background while you study the current one, so opening it is instant. Any other value is off. It makes paid calls for content you may not open; each call takes the same reservation, concurrency slot and content lease as any other, and counts toward every limit. Leave it off in production. |
 | `SKILLFORGE_AI_TIMEOUT_MS` | `60000` | Timeout of one AI call. The slowest Claude call so far took 28 s; 120000 leaves ample room. |
 | `SKILLFORGE_AI_MAX_OUTPUT_TOKENS_OUTLINE` | `8000` | Output limit for outline calls. Thinking tokens count toward all three limits. |
 | `SKILLFORGE_AI_MAX_OUTPUT_TOKENS_SKILL_CONTENT` | `12000` | Output limit for Skill content calls. |
 | `SKILLFORGE_AI_MAX_OUTPUT_TOKENS_BOSS_QUEST` | `16000` | Output limit for Boss Quest calls. |
-| `SKILLFORGE_AI_PRICES` | unset | JSON of USD prices per million tokens, per model id, used only for cost estimates. |
+| `SKILLFORGE_AI_PRICES` | unset | JSON of USD prices per million tokens, per model id, used for cost estimates and the spend cap. Required for a real provider while the cap is above 0, for example `{"claude-sonnet-5-5":{"inputPerMTok":2,"outputPerMTok":10}}`. |
 | `SKILLFORGE_AI_FIXTURE_ENABLED` | unset | Test-only flag; `fixture` also needs it set to `1`. |
 | `SKILLFORGE_OFFER_SAMPLE` | unset | Set to `1` to list the sample tree outside production (browser tests). |
 | `SKILLFORGE_DIST_DIR` | `.next` | Build folder, so a second dev server can run beside the first. |

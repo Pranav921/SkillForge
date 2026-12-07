@@ -6,7 +6,7 @@ Dated reports from the manual evaluation command. They are committed. A report h
 
 This is the only path that can spend money on purpose. It is never run by `npm test`, a check or any other script.
 
-1. Configure the provider as for the app (`SKILLFORGE_AI_PROVIDER` and its key and model; optionally `SKILLFORGE_AI_PRICES`).
+1. Configure the provider as for the app (`SKILLFORGE_AI_PROVIDER` and its key and model, plus `SKILLFORGE_AI_PRICES` for that model while the daily spend cap is above 0, the default).
 2. Run `npm run evaluate`. It prints its plan (provider, model, maximum calls, estimated cost) and stops, having made no call.
 3. To run for real, set `SKILLFORGE_EVAL_CONFIRM=yes` and run it again.
 4. Optional: set `SKILLFORGE_EVAL_KEEP_RAW=1` to keep raw provider responses in `evaluation-raw/`, which git ignores.

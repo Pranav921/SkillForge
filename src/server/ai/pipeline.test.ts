@@ -3,7 +3,12 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { makeBossContent, makeOutline, makeSkillContent } from "@/domain/content/fixtures";
 import type { Question } from "@/domain/content/schemas";
 import { STARTING_DIFFICULTIES, type StartingDifficulty } from "@/domain/goal";
-import { createTestDatabase, resetAiUsage, type TestDatabase } from "../test-support";
+import {
+  createTestDatabase,
+  resetAiUsage,
+  TEST_AI_PRICES,
+  type TestDatabase,
+} from "../test-support";
 import { CALL_KINDS, ENV, type AiLogger } from "./config";
 import { createFixtureModel, type AiLanguageModel } from "./fixture-model";
 import {
@@ -555,7 +560,7 @@ describe("failures and logs hide secrets and provider bodies", () => {
     const logs: string[] = [];
     const runtime = createAiRuntime({
       db: t.db,
-      env: { [ENV.provider]: "gemini", [ENV.geminiApiKey]: KEY },
+      env: { [ENV.provider]: "gemini", [ENV.geminiApiKey]: KEY, [ENV.prices]: TEST_AI_PRICES },
       logger: { warn: (m) => logs.push(m) },
       factories: failingFactories(error),
     });
@@ -627,7 +632,7 @@ describe("failures and logs hide secrets and provider bodies", () => {
     const logger: AiLogger = { warn: (m) => logs.push(m) };
     const runtime = createAiRuntime({
       db: t.db,
-      env: { [ENV.provider]: "gemini", [ENV.geminiApiKey]: KEY },
+      env: { [ENV.provider]: "gemini", [ENV.geminiApiKey]: KEY, [ENV.prices]: TEST_AI_PRICES },
       logger,
       factories: failingFactories(error),
     });
@@ -645,7 +650,7 @@ describe("failures and logs hide secrets and provider bodies", () => {
   it("classifies a 429 from a real-provider-shaped error as rate limited", async () => {
     const runtime = createAiRuntime({
       db: t.db,
-      env: { [ENV.provider]: "gemini", [ENV.geminiApiKey]: KEY },
+      env: { [ENV.provider]: "gemini", [ENV.geminiApiKey]: KEY, [ENV.prices]: TEST_AI_PRICES },
       logger: { warn: () => {} },
       factories: failingFactories(
         () =>

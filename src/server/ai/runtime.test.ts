@@ -2,7 +2,12 @@ import { inspect } from "node:util";
 import { sql } from "drizzle-orm";
 import { generateText } from "ai";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { createTestDatabase, resetAiUsage, type TestDatabase } from "../test-support";
+import {
+  createTestDatabase,
+  resetAiUsage,
+  TEST_AI_PRICES,
+  type TestDatabase,
+} from "../test-support";
 import { ENV, type AiLogger } from "./config";
 import { reserveAiCall, txRunner, utcDay, type CallLimits } from "./daily-cap";
 import { createFixtureModel, type AiLanguageModel } from "./fixture-model";
@@ -77,7 +82,11 @@ describe("no fallback between providers", () => {
     const { factories, created } = spyFactories();
     const runtime = createAiRuntime({
       db: t.db,
-      env: { [ENV.provider]: "gemini", [ENV.geminiApiKey]: "g-key-123456" },
+      env: {
+        [ENV.provider]: "gemini",
+        [ENV.geminiApiKey]: "g-key-123456",
+        [ENV.prices]: TEST_AI_PRICES,
+      },
       logger,
       factories,
     });
@@ -112,7 +121,7 @@ describe("no fallback between providers", () => {
     });
     const runtime = createAiRuntime({
       db: t.db,
-      env: { [ENV.provider]: "gemini", [ENV.geminiApiKey]: SENTINEL },
+      env: { [ENV.provider]: "gemini", [ENV.geminiApiKey]: SENTINEL, [ENV.prices]: TEST_AI_PRICES },
       logger,
       factories,
     });
@@ -260,6 +269,7 @@ describe("API key hygiene", () => {
           [ENV.provider]: "gemini",
           [ENV.geminiApiKey]: SENTINEL,
           [ENV.dailyCap]: "abc",
+          [ENV.prices]: TEST_AI_PRICES,
         },
         logger,
         factories,
@@ -308,7 +318,7 @@ describe("API key hygiene", () => {
       });
       const runtime = createAiRuntime({
         db: t.db,
-        env: { [ENV.provider]: "gemini", [ENV.geminiApiKey]: SENTINEL },
+        env: { [ENV.provider]: "gemini", [ENV.geminiApiKey]: SENTINEL, [ENV.prices]: TEST_AI_PRICES },
         logger: capture().logger,
         factories,
       });

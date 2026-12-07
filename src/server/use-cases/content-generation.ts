@@ -59,10 +59,10 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
  * Distributed single-flight. The caller that takes the database lease on
  * `key` (`skill:<id>`, `boss:<id>`) generates; any other caller, in this process
  * or another instance, polls the database for a bounded time and then either
- * serves the saved content (null) or reports "still being written". If the
- * holder fails and releases the lease, a waiting caller takes over. The lease
- * expires on its own if its holder's function was cut off. Unique constraints
- * stay the final backstop.
+ * serves the saved content (null) or reports "still being written". A caller
+ * that had to wait never generates: if the holder fails and releases the lease,
+ * the Learner tries again with a later open. The lease expires on its own if its
+ * holder's function was cut off. Unique constraints stay the final backstop.
  */
 async function singleFlight(
   ctx: UseCaseContext,
@@ -75,6 +75,7 @@ async function singleFlight(
   const bound = runtime.forLearner(ctx.learner.id);
   const wait = options.wait ?? DEFAULT_WAIT;
   const deadline = Date.now() + wait.maxMs;
+  let waited = false;
   for (;;) {
     let lease;
     try {
@@ -84,11 +85,15 @@ async function singleFlight(
     }
     if (lease) {
       try {
-        return await generate(bound);
+        if (!waited) return await generate(bound);
+        // The holder is gone. It saved the content, or it failed: either way
+        // this request makes no provider call.
+        return (await hasContent()) ? null : notGenerated("still_writing");
       } finally {
         await lease.release();
       }
     }
+    waited = true;
     if (options.abortSignal?.aborted) return notGenerated("cancelled");
     if (await hasContent()) return null;
     if (Date.now() >= deadline) return notGenerated("still_writing");

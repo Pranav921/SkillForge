@@ -16,7 +16,13 @@ import {
   questVersion,
   skill,
 } from "../db/schema";
-import { createTestDatabase, localContext, resetAiUsage, type TestDatabase } from "../test-support";
+import {
+  createTestDatabase,
+  localContext,
+  resetAiUsage,
+  TEST_AI_PRICES,
+  type TestDatabase,
+} from "../test-support";
 import { openBossQuest } from "./boss-quest";
 import { deleteAdventure } from "./editing";
 import { generateAdventure } from "./generate-adventure";
@@ -249,7 +255,11 @@ describe("generated content whose Quest type differs from the outline's", () => 
       });
       const runtime = createAiRuntime({
         db: t.db,
-        env: { [ENV.provider]: "gemini", [ENV.geminiApiKey]: "fake-key" },
+        env: {
+          [ENV.provider]: "gemini",
+          [ENV.geminiApiKey]: "fake-key",
+          [ENV.prices]: TEST_AI_PRICES,
+        },
         logger,
         factories: { ...defaultFactories, gemini: () => model as AiLanguageModel },
       });
@@ -348,6 +358,7 @@ describe("simultaneous first opens share one generation", () => {
         [ENV.provider]: "gemini",
         [ENV.geminiApiKey]: "fake-key",
         [ENV.maxConcurrentPerLearner]: String(options.perLearner ?? 1),
+        [ENV.prices]: TEST_AI_PRICES,
       },
       logger,
       factories: { ...defaultFactories, gemini: () => model as AiLanguageModel },
@@ -380,7 +391,7 @@ describe("simultaneous first opens share one generation", () => {
     expect((await contentCounts(skills[0].id)).quests).toHaveLength(1);
   });
 
-  it("lets the waiting request take over when the first one fails, and a later open tries again", async () => {
+  it("never calls the provider from the waiting request when the first one fails, and a later open tries again", async () => {
     const { adventureId, skills } = await newAdventure(runtimeFor());
     const { runtime, model, release } = delayedRuntime({ fail: true });
 
@@ -393,12 +404,16 @@ describe("simultaneous first opens share one generation", () => {
     release();
     const [a, b] = await both;
 
-    // The first failed and freed the lease; the waiting request then tried once itself.
-    expect(model.doGenerateCalls).toHaveLength(2);
-    expect(a).toMatchObject({ state: "not_generated", failureType: "rate_limited" });
-    expect(b).toEqual(a);
+    // The first failed and freed the lease; the waiting request sent nothing.
+    expect(model.doGenerateCalls).toHaveLength(1);
+    expect([a, b].map((r) => r.state === "not_generated" && r.failureType).sort()).toEqual([
+      "rate_limited",
+      "still_writing",
+    ]);
 
-    expect((await open(skills[0].id, adventureId, runtimeFor())).state).toBe("available");
+    const later = runtimeFor();
+    expect((await open(skills[0].id, adventureId, later)).state).toBe("available");
+    expect(later.fixture!.callCount).toBe(1);
   });
 
   it("makes one provider call for two requests for the Boss Quest", async () => {
@@ -455,7 +470,11 @@ describe("deleting the Adventure while its content is being generated", () => {
     });
     const runtime = createAiRuntime({
       db: t.db,
-      env: { [ENV.provider]: "gemini", [ENV.geminiApiKey]: "fake-key" },
+      env: {
+          [ENV.provider]: "gemini",
+          [ENV.geminiApiKey]: "fake-key",
+          [ENV.prices]: TEST_AI_PRICES,
+        },
       logger,
       factories: { ...defaultFactories, gemini: () => model as AiLanguageModel },
     });

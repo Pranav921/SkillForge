@@ -8,6 +8,13 @@ import {
   type AiLogger,
 } from "./config";
 
+const PRICE = { inputPerMTok: 1, outputPerMTok: 2 };
+const PRICES = JSON.stringify({
+  [DEFAULTS.geminiModel]: PRICE,
+  "my-model": PRICE,
+  "some-model": PRICE,
+});
+
 function load(env: Record<string, string>, extra: { productionBuild?: boolean } = {}) {
   const logs: string[] = [];
   const logger: AiLogger = { warn: (m) => logs.push(m) };
@@ -57,6 +64,7 @@ describe("anthropic", () => {
       ...base,
       [ENV.anthropicApiKey]: "k-123456",
       [ENV.anthropicModel]: "some-model",
+      [ENV.prices]: PRICES,
     });
     expect(both.config).toMatchObject({ available: true, model: "some-model" });
   });
@@ -65,6 +73,7 @@ describe("anthropic", () => {
     ...base,
     [ENV.anthropicApiKey]: "k-123456",
     [ENV.anthropicModel]: "some-model",
+    [ENV.prices]: PRICES,
   };
 
   it("defaults to medium effort, also for a blank value", () => {
@@ -99,6 +108,7 @@ describe("anthropic", () => {
       [ENV.provider]: "gemini",
       [ENV.geminiApiKey]: "g-123456",
       [ENV.anthropicEffort]: "nonsense",
+      [ENV.prices]: PRICES,
     });
     expect(config.available).toBe(true);
     expect(config.effort).toBeUndefined();
@@ -117,17 +127,26 @@ describe("anthropic", () => {
 describe("gemini", () => {
   it("requires its key; the model is configurable with a default", () => {
     expect(load({ [ENV.provider]: "gemini" }).config.available).toBe(false);
-    const withKey = load({ [ENV.provider]: "gemini", [ENV.geminiApiKey]: "g-123456" });
+    const withKey = load({
+      [ENV.provider]: "gemini",
+      [ENV.geminiApiKey]: "g-123456",
+      [ENV.prices]: PRICES,
+    });
     expect(withKey.config).toMatchObject({ available: true, model: DEFAULTS.geminiModel });
     const custom = load({
       [ENV.provider]: "gemini",
       [ENV.geminiApiKey]: "g-123456",
       [ENV.geminiModel]: "my-model",
+      [ENV.prices]: PRICES,
     });
     expect(custom.config.model).toBe("my-model");
   });
 
-  const gemini = { [ENV.provider]: "gemini", [ENV.geminiApiKey]: "g-123456" };
+  const gemini = {
+    [ENV.provider]: "gemini",
+    [ENV.geminiApiKey]: "g-123456",
+    [ENV.prices]: PRICES,
+  };
 
   it("defaults to a supported Flash model and low thinking", () => {
     const { config } = load(gemini);
@@ -316,6 +335,53 @@ describe("usage controls", () => {
       [ENV.dailyBudgetUsd]: "0",
     });
     expect(config.settings.dailyBudgetUsd).toBe(0);
+    expect(config.available).toBe(true);
+  });
+
+  const anthropic = {
+    [ENV.provider]: "anthropic",
+    [ENV.anthropicApiKey]: "k-123456",
+    [ENV.anthropicModel]: "some-model",
+  };
+
+  it("fails closed under the default budget when a paid model has no price", () => {
+    const closed = load(anthropic);
+    expect(closed.config.settings.dailyBudgetUsd).toBe(DEFAULTS.dailyBudgetUsd);
+    expect(closed.config.available).toBe(false);
+    expect(closed.logs).toHaveLength(1);
+    expect(closed.logs[0]).toContain(ENV.prices);
+
+    const priced = load({ ...anthropic, [ENV.prices]: PRICES });
+    expect(priced.config.available).toBe(true);
+    expect(priced.logs).toEqual([]);
+
+    expect(load({ ...anthropic, [ENV.dailyBudgetUsd]: "0" }).config.available).toBe(true);
+  });
+
+  it("needs no price for the fixture provider under the default budget", () => {
+    const fixture = { [ENV.provider]: "fixture", [ENV.fixtureFlag]: "1" };
+    expect(load(fixture).config.available).toBe(true);
+    expect(load({ ...fixture, [ENV.dailyBudgetUsd]: "2" }).config.available).toBe(false);
+  });
+
+  it.each([
+    ["1", true, 0],
+    ["0", false, 0],
+    [undefined, false, 0],
+    ["true", true, 1],
+  ] as const)("reads SKILLFORGE_AI_DISABLED=%s", (value, paused, warnings) => {
+    const { config, logs } = load({
+      [ENV.provider]: "fixture",
+      [ENV.fixtureFlag]: "1",
+      ...(value === undefined ? {} : { [ENV.disabled]: value }),
+    });
+    expect(config.settings.disabled).toBe(paused);
+    expect(config.available).toBe(!paused);
+    expect(logs).toHaveLength(warnings);
+    for (const line of logs) {
+      expect(line).toContain(ENV.disabled);
+      expect(line).not.toContain("true");
+    }
   });
 });
 

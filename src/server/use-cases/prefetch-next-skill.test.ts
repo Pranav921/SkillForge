@@ -8,7 +8,13 @@ import { ENV, loadAiConfig, type AiLogger } from "../ai/config";
 import type { AiLanguageModel } from "../ai/fixture-model";
 import { createAiRuntime, defaultFactories, type AiRuntime } from "../ai/runtime";
 import { adventure, attempt, completion, lesson, questVersion, skill } from "../db/schema";
-import { createTestDatabase, localContext, resetAiUsage, type TestDatabase } from "../test-support";
+import {
+  createTestDatabase,
+  localContext,
+  resetAiUsage,
+  TEST_AI_PRICES,
+  type TestDatabase,
+} from "../test-support";
 import { getAdventure } from "./adventures";
 import { deleteAdventure } from "./editing";
 import { generateAdventure } from "./generate-adventure";
@@ -114,7 +120,12 @@ function controlledRuntime(options: { onCall?: () => Promise<void>; gate?: boole
   });
   const runtime = createAiRuntime({
     db: t.db,
-    env: { ...PREFETCH_ENV, [ENV.provider]: "gemini", [ENV.geminiApiKey]: "fake-key" },
+    env: {
+      ...PREFETCH_ENV,
+      [ENV.provider]: "gemini",
+      [ENV.geminiApiKey]: "fake-key",
+      [ENV.prices]: TEST_AI_PRICES,
+    },
     logger,
     factories: { ...defaultFactories, gemini: () => model as AiLanguageModel },
   });

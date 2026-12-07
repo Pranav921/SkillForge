@@ -220,8 +220,6 @@ export interface AiRuntime {
   readonly fixture: FixtureModel | null;
   /** Records the tokens of a call that returned a response. It never throws. */
   readonly recordUsage: UsageRecorder;
-  /** True when calls are reserved against one Learner's quota (see `forLearner`). */
-  readonly bound: boolean;
   /**
    * The same runtime with every reservation, usage row, slot and lease bound to
    * this Learner. Use cases call it with the server-resolved Learner id.
@@ -301,7 +299,6 @@ export function createAiRuntime(options: RuntimeOptions): AiRuntime {
 
   const build = (learnerId?: string): AiRuntime => {
     const run = txRunner(options.db, learnerId);
-    const bound = learnerId !== undefined;
     return {
       config,
       status,
@@ -310,7 +307,6 @@ export function createAiRuntime(options: RuntimeOptions): AiRuntime {
         : null,
       fixture,
       recordUsage: usageRecorder({ run, config, now, warn }),
-      bound,
       forLearner: (id) => build(id),
       acquireSlot: () =>
         acquireSlot(run, {

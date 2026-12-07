@@ -562,17 +562,15 @@ export async function generateContent<R extends GenerationRequest>(
   }
 
   // One concurrency slot for the whole generation (the first call and its one
-  // repair call), taken before anything is sent. A Learner-bound runtime only:
-  // that is what every use case passes.
-  let slot: Lease | null = null;
-  if (runtime.bound) {
-    try {
-      slot = await runtime.acquireSlot();
-    } catch {
-      return fail(failure("ai_unavailable"));
-    }
-    if (!slot) return fail(failure("busy"));
+  // repair call), taken before anything is sent. A runtime with no Learner (the
+  // evaluation runner) counts toward the site's limit only.
+  let slot: Lease | null;
+  try {
+    slot = await runtime.acquireSlot();
+  } catch {
+    return fail(failure("ai_unavailable"));
   }
+  if (!slot) return fail(failure("busy"));
 
   try {
     const prompt = buildPrompt(request);
@@ -597,6 +595,6 @@ export async function generateContent<R extends GenerationRequest>(
     }
     return fail(failure("invalid_output", violations.slice(0, MAX_REPORTED_VIOLATIONS)));
   } finally {
-    await slot?.release();
+    await slot.release();
   }
 }

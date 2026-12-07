@@ -119,6 +119,24 @@ describe("the plan and the confirmation", () => {
     expect(plan).toContain(EVAL_ENV.keepRaw);
   });
 
+  it("shows today's count as unknown, with a warning, when it cannot be read", async () => {
+    // The app role has no access to the global counter.
+    const { options, printed } = await setup({ db: t.appDb });
+    const result = await runEvaluation(options);
+    expect(result.plan.usedToday).toBeNull();
+    const plan = printed.join("\n");
+    expect(plan).toContain("used today: unknown");
+    expect(plan).toContain("may stop the run early");
+  });
+
+  it("shows today's count, without a warning, when it can be read", async () => {
+    const { options, printed } = await setup();
+    const result = await runEvaluation(options);
+    expect(result.plan.usedToday).toBe(0);
+    expect(printed.join("\n")).toContain("used today: 0");
+    expect(printed.join("\n")).not.toContain("may stop the run early");
+  });
+
   it("does not accept any other confirmation value", async () => {
     for (const value of ["", "1", "true", "YES", "no"]) {
       const runtime = runtimeFor({});

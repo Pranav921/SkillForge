@@ -41,7 +41,7 @@ export const ENV = {
   dailyBudgetUsd: "SKILLFORGE_AI_DAILY_BUDGET_USD",
   maxConcurrentPerLearner: "SKILLFORGE_AI_MAX_CONCURRENT_PER_LEARNER",
   maxConcurrent: "SKILLFORGE_AI_MAX_CONCURRENT",
-  /** Exactly `1` pauses AI for everyone (a database flag does the same live). */
+  /** `1` pauses AI for everyone, `0` or unset does not; any other value pauses too. */
   disabled: "SKILLFORGE_AI_DISABLED",
   /** Only the exact value `next-skill` turns prefetching on. */
   prefetch: "SKILLFORGE_AI_PREFETCH",
@@ -107,7 +107,7 @@ export interface AiSettings {
   dailyBudgetUsd: number;
   maxConcurrentPerLearner: number;
   maxConcurrent: number;
-  /** `SKILLFORGE_AI_DISABLED=1`: AI is paused everywhere. */
+  /** `SKILLFORGE_AI_DISABLED`: AI is paused everywhere. */
   disabled: boolean;
   timeoutMs: number;
   /** Opt-in: write the recommended next Skill's content in the background. */
@@ -204,6 +204,14 @@ function readDecimal(
   return { value: n, set: true };
 }
 
+/** The emergency disable fails safe: only `0` or unset leaves AI on. */
+function readDisabled(env: AiEnv, warn: (m: string) => void): boolean {
+  const raw = trimmed(env[ENV.disabled]);
+  if (raw === undefined || raw === "0") return false;
+  if (raw !== "1") warn(`${ENV.disabled} must be 1 or 0; AI is paused.`);
+  return true;
+}
+
 function readPrices(
   env: AiEnv,
   warn: (m: string) => void,
@@ -285,7 +293,7 @@ export function loadAiConfig(
       warn,
     ),
     maxConcurrent: readInt(env, ENV.maxConcurrent, DEFAULTS.maxConcurrent, 0, warn),
-    disabled: trimmed(env[ENV.disabled]) === "1",
+    disabled: readDisabled(env, warn),
     timeoutMs: readInt(env, ENV.timeoutMs, DEFAULTS.timeoutMs, 1, warn),
     // Exactly `next-skill`; unset, empty or any other value is off.
     prefetchNextSkill: env[ENV.prefetch] === PREFETCH_NEXT_SKILL,
@@ -322,14 +330,16 @@ export function loadAiConfig(
     );
   };
 
-  // A budget that was set needs a price for the model, or the spend could not be
-  // counted: AI is then unavailable (fails closed). A budget of 0 refuses every
-  // call anyway, so it needs no price.
+  // A spend cap in force (the default one too) needs a price for the model, or
+  // the spend could not be counted: AI is then unavailable (fails closed). A
+  // budget of 0 refuses every call anyway, so it needs no price. `fixture` makes
+  // no paid calls, so only a budget that was set applies to it.
   const failClosedOnPrice = (provider: ProviderName, model: string): AiConfig | null => {
-    if (!budget.set || budget.value <= 0 || settings.prices[model]) return null;
+    if (provider === "fixture" && !budget.set) return null;
+    if (budget.value <= 0 || settings.prices[model]) return null;
     return unavailable(
       provider,
-      `${ENV.dailyBudgetUsd} is set but ${ENV.prices} has no price for the configured model.`,
+      `${ENV.dailyBudgetUsd} is above 0 (default ${DEFAULTS.dailyBudgetUsd}) but ${ENV.prices} has no price for the configured model.`,
       true,
     );
   };
@@ -425,8 +435,8 @@ export function loadAiConfig(
   );
 }
 
-/** Why AI is unavailable when `SKILLFORGE_AI_DISABLED=1`. */
-const PAUSED_REASON = "AI is paused (SKILLFORGE_AI_DISABLED=1).";
+/** Why AI is unavailable when `SKILLFORGE_AI_DISABLED` pauses it. */
+const PAUSED_REASON = "AI is paused (SKILLFORGE_AI_DISABLED).";
 
 /** True when AI is unavailable because of the emergency disable. */
 export function isPausedConfig(config: AiConfig): boolean {

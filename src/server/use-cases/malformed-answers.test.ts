@@ -19,7 +19,13 @@ import type { AiLanguageModel } from "../ai/fixture-model";
 import { generateContent, type GenerationRequest } from "../ai/pipeline";
 import { createAiRuntime, defaultFactories } from "../ai/runtime";
 import { adventure, bossQuest, bossQuestVersion, lesson, questVersion, skill } from "../db/schema";
-import { createTestDatabase, localContext, resetAiUsage, type TestDatabase } from "../test-support";
+import {
+  createTestDatabase,
+  localContext,
+  resetAiUsage,
+  TEST_AI_PRICES,
+  type TestDatabase,
+} from "../test-support";
 import { generateBossContent, generateSkillContent } from "./content-generation";
 import { generateAdventure } from "./generate-adventure";
 import type { UseCaseContext } from "./result";
@@ -208,6 +214,7 @@ function answering(...answers: unknown[]) {
       [ENV.provider]: "gemini",
       [ENV.geminiApiKey]: "fake-key",
       [ENV.dailyCap]: "1000",
+      [ENV.prices]: TEST_AI_PRICES,
     },
     logger,
     factories: { ...defaultFactories, gemini: () => model as AiLanguageModel },

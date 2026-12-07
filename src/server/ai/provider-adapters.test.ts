@@ -5,7 +5,13 @@ import { eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeBossContent, makeOutline, makeSkillContent } from "@/domain/content/fixtures";
 import { aiCallCounter, learner, skill } from "../db/schema";
-import { createTestDatabase, resetAiUsage, withLearner, type TestDatabase } from "../test-support";
+import {
+  createTestDatabase,
+  resetAiUsage,
+  TEST_AI_PRICES,
+  withLearner,
+  type TestDatabase,
+} from "../test-support";
 import { generateBossContent, generateSkillContent } from "../use-cases/content-generation";
 import { generateAdventure } from "../use-cases/generate-adventure";
 import type { UseCaseContext } from "../use-cases/result";
@@ -186,7 +192,7 @@ function setup(
   const logger: AiLogger = { warn: (m) => logs.push(m) };
   const runtime = createAiRuntime({
     db: t.db,
-    env: { ...provider.env, ...env },
+    env: { ...provider.env, [ENV.prices]: TEST_AI_PRICES, ...env },
     logger,
     factories,
   });

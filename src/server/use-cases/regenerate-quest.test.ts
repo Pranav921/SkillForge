@@ -22,6 +22,7 @@ import {
   createTestDatabase,
   localContext,
   resetAiUsage,
+  TEST_AI_PRICES,
   withLearner,
   type TestDatabase,
 } from "../test-support";
@@ -495,7 +496,11 @@ describe("Regeneration", () => {
     });
     const runtime = createAiRuntime({
       db: t.db,
-      env: { [ENV.provider]: "gemini", [ENV.geminiApiKey]: "fake-key" },
+      env: {
+        [ENV.provider]: "gemini",
+        [ENV.geminiApiKey]: "fake-key",
+        [ENV.prices]: TEST_AI_PRICES,
+      },
       logger,
       factories: { ...defaultFactories, gemini: () => model as AiLanguageModel },
     });
@@ -555,7 +560,11 @@ describe("deleting the Adventure during a Regeneration", () => {
     });
     const runtime = createAiRuntime({
       db: t.db,
-      env: { [ENV.provider]: "gemini", [ENV.geminiApiKey]: "fake-key" },
+      env: {
+        [ENV.provider]: "gemini",
+        [ENV.geminiApiKey]: "fake-key",
+        [ENV.prices]: TEST_AI_PRICES,
+      },
       logger,
       factories: { ...defaultFactories, gemini: () => model as AiLanguageModel },
     });

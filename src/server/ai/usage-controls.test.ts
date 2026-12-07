@@ -11,6 +11,7 @@ import {
   learnerContext,
   localContext,
   resetAiUsage,
+  TEST_AI_PRICES,
   type TestDatabase,
 } from "../test-support";
 import { getAdventure } from "../use-cases/adventures";
@@ -246,6 +247,24 @@ describe("concurrency slots", () => {
   });
 });
 
+describe("a runtime with no Learner", () => {
+  it("takes a global slot, answers busy when they are full, and releases it", async () => {
+    await learners("learner-a");
+    const env = { ...FIXTURE_ENV, [ENV.maxConcurrent]: "1" };
+    const unbound = createAiRuntime({ db: t.appDb, env, logger });
+    const request = { kind: "outline", goal: "Learn chess fixture:valid-tree" } as const;
+
+    const held = await unbound.forLearner("learner-a").acquireSlot();
+    const busy = await generateContent(unbound, request, { logger });
+    expect(busy).toMatchObject({ status: "failure", failure: { type: "busy" }, calls: 0 });
+    expect(unbound.fixture!.callCount).toBe(0);
+    await held!.release();
+
+    expect((await generateContent(unbound, request, { logger })).status).toBe("ok");
+    expect(await slotCount()).toBe(0);
+  });
+});
+
 describe("limits reach the pipeline as fixed messages, with nothing sent", () => {
   async function outcome(env: Record<string, string>, pause = false) {
     await learners("learner-a");
@@ -292,7 +311,11 @@ describe("distributed single-flight", () => {
     const runtimes = pools.map((pool) =>
       createAiRuntime({
         db: pool.db,
-        env: { [ENV.provider]: "gemini", [ENV.geminiApiKey]: "fake-key" },
+        env: {
+          [ENV.provider]: "gemini",
+          [ENV.geminiApiKey]: "fake-key",
+          [ENV.prices]: TEST_AI_PRICES,
+        },
         logger,
         factories: { ...defaultFactories, gemini: () => model as AiLanguageModel },
       }),

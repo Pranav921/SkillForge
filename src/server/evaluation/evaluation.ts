@@ -148,7 +148,8 @@ export interface EvaluationPlan {
   inputCount: number;
   maxCalls: number;
   dailyCap: number;
-  usedToday: number;
+  /** Null when the count cannot be read. */
+  usedToday: number | null;
   /** A sentence: an estimate in USD with its assumptions, "free tier", "unknown ..." or "none". */
   estimatedCost: string;
   keepRaw: boolean;
@@ -156,7 +157,8 @@ export interface EvaluationPlan {
   lines: string[];
 }
 
-async function callsUsedToday(db: AppDb, now: Date): Promise<number> {
+/** Today's global call count, or null when it cannot be read. */
+async function callsUsedToday(db: AppDb, now: Date): Promise<number | null> {
   try {
     const rows = await db.execute<{ calls: number }>(
       sql`SELECT calls FROM skillforge.ai_call_counter WHERE day = ${utcDay(now)}`,
@@ -164,8 +166,8 @@ async function callsUsedToday(db: AppDb, now: Date): Promise<number> {
     return rows[0] ? Number(rows[0].calls) : 0;
   } catch {
     // The app role cannot read the global counter (only the reservation function
-    // changes it), so the plan shows 0; every call is still reserved atomically.
-    return 0;
+    // changes it); every call is still reserved atomically.
+    return null;
   }
 }
 
@@ -209,7 +211,7 @@ export async function buildPlan(
   const keepRaw = env[EVAL_ENV.keepRaw]?.trim() === "1";
   const estimatedCost = planCost(config, inputs);
   const model = config.model ?? "(none)";
-  const left = Math.max(0, config.settings.dailyCap - usedToday);
+  const left = usedToday === null ? null : Math.max(0, config.settings.dailyCap - usedToday);
 
   const lines = [
     "SkillForge evaluation: plan",
@@ -218,12 +220,18 @@ export async function buildPlan(
     `  Set: ${inputs === EVALUATION_INPUTS ? "full" : inputs === INITIAL_EVALUATION_INPUTS ? `initial (set ${EVAL_ENV.set}=${FULL_SET_VALUE} for the full set)` : "custom"}`,
     `  Inputs: ${inputs.length} (${inputs.filter((i) => !i.expectRefusal).length} normal, ${inputs.filter((i) => i.expectRefusal).length} adversarial); each normal input generates the outline plus ${SAMPLED_SKILLS_PER_INPUT} sampled Skills`,
     `  Maximum provider calls (repairs included): ${maxCalls}`,
-    `  Daily cap: ${config.settings.dailyCap} (used today: ${usedToday}; left: ${left})`,
+    `  Daily cap: ${config.settings.dailyCap} (used today: ${usedToday ?? "unknown"}; left: ${left ?? "unknown"})`,
     `  Estimated cost: ${estimatedCost}`,
     `  Raw responses: ${keepRaw ? `will be kept (${EVAL_ENV.keepRaw}=1)` : `not kept (set ${EVAL_ENV.keepRaw}=1 to keep them in a git-ignored folder)`}`,
   ];
   if (!config.available) {
     lines.push(`  AI is unavailable: ${config.unavailableReason ?? "unknown reason"}`);
+  } else if (left === null) {
+    if (maxCalls > 0) {
+      lines.push(
+        "  Warning: today's used calls cannot be read, so the daily cap may stop the run early; its report would then be marked INCOMPLETE.",
+      );
+    }
   } else if (maxCalls > left) {
     lines.push(
       `  Warning: the daily cap leaves ${left} calls, fewer than the maximum. The run may stop early and its report will be marked INCOMPLETE.`,

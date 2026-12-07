@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { nextStepAfterCompleting } from "@/domain/next-step";
 import type { AiLogger } from "../ai/config";
 import { consoleLogger } from "../ai/config";
+import type { FailureType } from "../ai/pipeline";
 import type { AiRuntime } from "../ai/runtime";
 import { skill } from "../db/schema";
 import { getAdventure } from "./adventures";
@@ -21,8 +22,14 @@ export interface PrefetchOptions {
   logger?: AiLogger;
 }
 
-/** True while a prefetch runs in this server process; a second request is skipped. */
-let running = false;
+/** Reasons a prefetch stops that are not worth a log line. */
+const EXPECTED_STOPS: ReadonlySet<FailureType> = new Set([
+  "daily_cap_reached",
+  "learner_cap_reached",
+  "ai_paused",
+  "busy",
+  "still_writing",
+]);
 
 /** Nothing the provider or database said reaches this line. */
 const FAILURE_LINE = "prefetch of the next Skill's content did not complete";
@@ -66,24 +73,24 @@ export async function prefetchNextSkill(
 ): Promise<void> {
   const { runtime } = options;
   if (!runtime?.config.available || !runtime.config.settings.prefetchNextSkill) return;
-  if (running) return;
-  running = true;
   const logger = options.logger ?? consoleLogger;
   try {
     const next = await findNextSkill(ctx, input.skillId, input.adventureId);
     if (!next) return;
     // The pipeline's own log line is silenced so a failure logs one line only.
+    // The same reservation, concurrency slot and database content lease apply as
+    // for a first open; prefetch never waits for another run of the same content.
     const failed = await generateSkillContent(ctx, next, {
       runtime,
       logger: { warn: () => undefined },
+      wait: { maxMs: 0, pollMs: 0 },
     });
-    // The daily cap being reached is expected: quietly do nothing.
-    if (failed && (failed === DELETED || failed.failureType !== "daily_cap_reached")) {
+    // A limit being reached, AI being busy or paused, or the content being
+    // written already is expected: quietly do nothing.
+    if (failed && (failed === DELETED || !EXPECTED_STOPS.has(failed.failureType))) {
       logger.warn(FAILURE_LINE);
     }
   } catch {
     logger.warn(FAILURE_LINE);
-  } finally {
-    running = false;
   }
 }

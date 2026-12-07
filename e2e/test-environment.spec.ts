@@ -170,6 +170,7 @@ test("both test servers set every setting, so .env.local can fill none", () => {
       SKILLFORGE_AI_PROVIDER: "fixture",
       SKILLFORGE_AI_FIXTURE_ENABLED: "1",
       SKILLFORGE_AI_DAILY_CAP: "500",
+      SKILLFORGE_AI_DAILY_CAP_PER_LEARNER: "500",
       SKILLFORGE_DATABASE_URL: E2E_AI_DATABASE_URL,
       SKILLFORGE_DIST_DIR: ".next-e2e-ai",
       SKILLFORGE_DEV_CACHE: "off",

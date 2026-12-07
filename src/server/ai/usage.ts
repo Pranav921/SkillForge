@@ -1,7 +1,6 @@
-import { randomUUID } from "node:crypto";
-import type { AppDb } from "../db/client";
-import { aiUsage } from "../db/schema";
+import { sql } from "drizzle-orm";
 import { estimateCostUsd, type AiConfig, type CallKind } from "./config";
+import { utcDay, type RunInTx } from "./daily-cap";
 
 /** The tokens a provider reported for one call; undefined when it reported none. */
 export interface ReportedUsage {
@@ -16,16 +15,18 @@ export const USAGE_NOT_RECORDED = "Could not record the token usage of an AI cal
 
 /**
  * Builds the function that stores one `ai_usage` row for a call that returned a
- * response. It never throws: a failed write only logs the fixed warning, so the
- * database error (which can quote the statement) goes nowhere.
+ * response, with the bound Learner (when any), and adds its estimated cost to
+ * the day's global total. One `SECURITY DEFINER` function does both. It never
+ * throws: a failed write only logs the fixed warning, so the database error
+ * (which can quote the statement) goes nowhere.
  */
 export function usageRecorder(options: {
-  db: AppDb;
+  run: RunInTx;
   config: AiConfig;
   now: () => Date;
   warn: (message: string) => void;
 }): UsageRecorder {
-  const { db, config, now, warn } = options;
+  const { run, config, now, warn } = options;
   return async (kind, { inputTokens, outputTokens }) => {
     try {
       const model = config.model ?? "";
@@ -33,17 +34,14 @@ export function usageRecorder(options: {
         inputTokens === undefined || outputTokens === undefined
           ? undefined
           : estimateCostUsd(config.settings, model, { inputTokens, outputTokens });
-      // Global accounting: no Learner content, no Learner attribution here.
-      await db.insert(aiUsage).values({
-        id: randomUUID(),
-        createdAt: now(),
-        provider: config.provider,
-        model,
-        callKind: kind,
-        inputTokens: inputTokens ?? null,
-        outputTokens: outputTokens ?? null,
-        estimatedCostUsd: cost ?? null,
-      });
+      const at = now();
+      await run((tx) =>
+        tx.execute(sql`
+          SELECT skillforge.ai_record_usage(
+            ${utcDay(at)}, ${at.toISOString()}::timestamptz, ${config.provider}, ${model},
+            ${kind}, ${inputTokens ?? null}::integer, ${outputTokens ?? null}::integer,
+            ${cost === undefined ? null : String(cost)}::numeric)`),
+      );
     } catch {
       warn(USAGE_NOT_RECORDED);
     }

@@ -31,12 +31,13 @@ const committedFiles = async () =>
   (await readdir(PG_MIGRATIONS_DIR)).filter((f) => f.endsWith(".sql")).sort();
 
 describe("PostgreSQL migrations", () => {
-  it("has one migrations directory, holding the baseline and the policy performance migration", async () => {
+  it("has one migrations directory, holding the baseline and the later migrations", async () => {
     // Replaces the SQLite-era check that the two sets of files stayed apart.
     expect(path.basename(PG_MIGRATIONS_DIR)).toBe("pg-migrations");
     expect(await committedFiles()).toEqual([
       "0001_baseline.sql",
       "0002_rls_policy_performance.sql",
+      "0003_ai_usage_controls.sql",
     ]);
   });
 
@@ -53,7 +54,7 @@ describe("PostgreSQL migrations", () => {
     const tables = await query(db.adminUrl, (sql) =>
       sql`SELECT count(*)::int AS n FROM pg_tables WHERE schemaname = 'skillforge'`,
     );
-    expect(tables[0].n).toBe(15); // 14 application tables + _migration
+    expect(tables[0].n).toBe(18); // 17 application tables + _migration
   });
 
   it("two simultaneous runs apply each file exactly once", async () => {

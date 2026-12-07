@@ -39,7 +39,8 @@ import {
   type AiLogger,
   type CallKind,
 } from "./config";
-import { isDailyCapReached, type AiRuntime } from "./runtime";
+import type { Lease } from "./leases";
+import { isAiLimit, type AiRuntime } from "./runtime";
 import type { ReportedUsage } from "./usage";
 import { providerJsonSchema } from "./wire-schemas";
 
@@ -101,6 +102,10 @@ export const FAILURE_TYPES = [
   "truncated",
   "cancelled",
   "daily_cap_reached",
+  "learner_cap_reached",
+  "ai_paused",
+  "busy",
+  "still_writing",
   "auth_failed",
   "billing_issue",
   "model_unavailable",
@@ -137,7 +142,13 @@ export const FAILURE_MESSAGES: Readonly<Record<FailureType, string>> = {
     "The AI response was cut off before it was finished. Try again, or use a narrower Goal.",
   cancelled: "The request was cancelled. Try again when you are ready.",
   daily_cap_reached:
-    "Today's AI usage limit has been reached. Try again tomorrow (the limit resets at midnight UTC).",
+    "SkillForge's AI has reached its daily limit for everyone. It resets at midnight UTC. Starter Trees still work in the meantime.",
+  learner_cap_reached:
+    "You have used your AI allowance for today. It resets at midnight UTC. Starter Trees still work in the meantime.",
+  ai_paused:
+    "AI is paused for now. Starter Trees still work, and AI will be back when it is switched on again.",
+  busy: "AI is busy with other requests right now. Try again in a moment. Starter Trees still work.",
+  still_writing: "This is still being written. Try again shortly.",
   auth_failed:
     "The AI service rejected SkillForge's API key. Check the key in the AI settings, then restart SkillForge.",
   billing_issue:
@@ -443,7 +454,8 @@ function classifyApiError(e: unknown): FailureType | null {
 function classifyError(e: unknown, signal: AbortSignal | undefined): FailureType {
   if (signal?.aborted) return "cancelled";
   const chain = errorChain(e);
-  if (chain.some(isDailyCapReached)) return "daily_cap_reached";
+  const limit = chain.find(isAiLimit);
+  if (limit) return limit.code;
   // A 429 anywhere in the chain decides: waiting helps unless it says otherwise.
   const limited = chain.find((c) => APICallError.isInstance(c) && c.statusCode === 429);
   if (limited) return classifyApiError(limited) ?? "rate_limited";
@@ -545,27 +557,46 @@ export async function generateContent<R extends GenerationRequest>(
     return { status: "failure", failure: f, calls };
   };
 
-  if (!runtime.model) return fail(failure("ai_unavailable"));
-
-  const prompt = buildPrompt(request);
-  const messages: Message[] = [{ role: "user", content: prompt.user }];
-  let violations: Violation[] = [];
-
-  for (let attempt = 0; attempt < 2; attempt++) {
-    if (options.abortSignal?.aborted) return fail(failure("cancelled"));
-    calls++;
-    const call = await callProvider(runtime, kind, prompt.system, messages, options.abortSignal);
-    if (!call.ok) return fail(call.failure);
-
-    const parsed = parseResponse(kind, call.text);
-    if (parsed.kind === "refusal") return { status: "refusal", refusal: parsed.refusal, calls };
-    if (parsed.kind === "value") return { status: "ok", value: parsed.value, calls };
-
-    violations = parsed.violations;
-    messages.push(
-      { role: "assistant", content: call.text.trim() ? call.text : EMPTY_ANSWER_PLACEHOLDER },
-      { role: "user", content: repairMessage(violations) },
-    );
+  if (!runtime.model) {
+    return fail(failure(runtime.config.settings.disabled ? "ai_paused" : "ai_unavailable"));
   }
-  return fail(failure("invalid_output", violations.slice(0, MAX_REPORTED_VIOLATIONS)));
+
+  // One concurrency slot for the whole generation (the first call and its one
+  // repair call), taken before anything is sent. A Learner-bound runtime only:
+  // that is what every use case passes.
+  let slot: Lease | null = null;
+  if (runtime.bound) {
+    try {
+      slot = await runtime.acquireSlot();
+    } catch {
+      return fail(failure("ai_unavailable"));
+    }
+    if (!slot) return fail(failure("busy"));
+  }
+
+  try {
+    const prompt = buildPrompt(request);
+    const messages: Message[] = [{ role: "user", content: prompt.user }];
+    let violations: Violation[] = [];
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (options.abortSignal?.aborted) return fail(failure("cancelled"));
+      calls++;
+      const call = await callProvider(runtime, kind, prompt.system, messages, options.abortSignal);
+      if (!call.ok) return fail(call.failure);
+
+      const parsed = parseResponse(kind, call.text);
+      if (parsed.kind === "refusal") return { status: "refusal", refusal: parsed.refusal, calls };
+      if (parsed.kind === "value") return { status: "ok", value: parsed.value, calls };
+
+      violations = parsed.violations;
+      messages.push(
+        { role: "assistant", content: call.text.trim() ? call.text : EMPTY_ANSWER_PLACEHOLDER },
+        { role: "user", content: repairMessage(violations) },
+      );
+    }
+    return fail(failure("invalid_output", violations.slice(0, MAX_REPORTED_VIOLATIONS)));
+  } finally {
+    await slot?.release();
+  }
 }

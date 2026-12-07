@@ -16,15 +16,18 @@ import type { UseCaseContext } from "./result";
 // Second stage of ADR-0003: a Skill's Lesson and Quest, and the Boss Quest's
 // content, are generated the first time they are opened. The pipeline validates
 // the content; it is saved in one atomic batch, so nothing partial is ever
-// kept. Within this process, simultaneous first opens share one generation.
-// Unique constraints still settle any other race: the loser's batch is rolled
-// back and it reads the winner's content instead.
+// kept. Simultaneous first opens, in any server instance, share one generation
+// through a database lease keyed by the content. Unique constraints still
+// settle any other race: the loser's batch is rolled back and it reads the
+// winner's content instead.
 
 export interface ContentGenerationOptions {
   /** Built from server configuration. Without one, AI counts as unavailable. */
   runtime?: AiRuntime;
   abortSignal?: AbortSignal;
   logger?: AiLogger;
+  /** How long a caller waits for another instance writing the same content. Tests shorten it. */
+  wait?: { maxMs: number; pollMs: number };
 }
 
 /** Why content could not be generated; the Skill stays "not generated yet". */
@@ -47,27 +50,50 @@ export const DELETED = "deleted";
 
 type GenerationResult = NotGenerated | typeof DELETED | null;
 
-/**
- * The generations running now, by what they generate. This lives in memory, so
- * it covers one server process only.
- */
-const inFlight = new Map<string, Promise<GenerationResult>>();
+/** How long a caller waits for another instance's generation of the same content. */
+const DEFAULT_WAIT = { maxMs: 25_000, pollMs: 750 } as const;
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /**
- * Runs `generate` unless the same content is already being generated, in which
- * case the caller gets that run's result (or error). The run uses the first
- * caller's options.
+ * Distributed single-flight. The caller that takes the database lease on
+ * `key` (`skill:<id>`, `boss:<id>`) generates; any other caller, in this process
+ * or another instance, polls the database for a bounded time and then either
+ * serves the saved content (null) or reports "still being written". If the
+ * holder fails and releases the lease, a waiting caller takes over. The lease
+ * expires on its own if its holder's function was cut off. Unique constraints
+ * stay the final backstop.
  */
-function shareGeneration(
+async function singleFlight(
+  ctx: UseCaseContext,
   key: string,
-  generate: () => Promise<GenerationResult>,
+  runtime: AiRuntime,
+  options: ContentGenerationOptions,
+  hasContent: () => Promise<boolean>,
+  generate: (bound: AiRuntime) => Promise<GenerationResult>,
 ): Promise<GenerationResult> {
-  let running = inFlight.get(key);
-  if (!running) {
-    running = generate().finally(() => inFlight.delete(key));
-    inFlight.set(key, running);
+  const bound = runtime.forLearner(ctx.learner.id);
+  const wait = options.wait ?? DEFAULT_WAIT;
+  const deadline = Date.now() + wait.maxMs;
+  for (;;) {
+    let lease;
+    try {
+      lease = await bound.acquireContentLease(key);
+    } catch {
+      return notGenerated("ai_unavailable");
+    }
+    if (lease) {
+      try {
+        return await generate(bound);
+      } finally {
+        await lease.release();
+      }
+    }
+    if (options.abortSignal?.aborted) return notGenerated("cancelled");
+    if (await hasContent()) return null;
+    if (Date.now() >= deadline) return notGenerated("still_writing");
+    await sleep(wait.pollMs);
   }
-  return running;
 }
 
 export async function loadAdventureBrief(ctx: UseCaseContext, adventureId: string) {
@@ -124,9 +150,20 @@ export async function generateSkillContent(
 ): Promise<GenerationResult> {
   const { runtime } = options;
   if (!runtime) return notGenerated("ai_unavailable");
-  return shareGeneration(`skill:${skillRow.id}`, () =>
-    runSkillGeneration(ctx, skillRow, runtime, options),
+  if (!runtime.model) return notGenerated(unavailableType(runtime));
+  return singleFlight(
+    ctx,
+    `skill:${skillRow.id}`,
+    runtime,
+    options,
+    () => skillHasContent(ctx, skillRow.id),
+    (bound) => runSkillGeneration(ctx, skillRow, bound, options),
   );
+}
+
+/** Paused (SKILLFORGE_AI_DISABLED) or merely unavailable. */
+function unavailableType(runtime: AiRuntime): FailureType {
+  return runtime.config.settings.disabled ? "ai_paused" : "ai_unavailable";
 }
 
 async function runSkillGeneration(
@@ -231,8 +268,14 @@ export async function generateBossContent(
 ): Promise<GenerationResult> {
   const { runtime } = options;
   if (!runtime) return notGenerated("ai_unavailable");
-  return shareGeneration(`boss:${adventureId}`, () =>
-    runBossGeneration(ctx, adventureId, runtime, options),
+  if (!runtime.model) return notGenerated(unavailableType(runtime));
+  return singleFlight(
+    ctx,
+    `boss:${adventureId}`,
+    runtime,
+    options,
+    () => bossHasContent(ctx, adventureId),
+    (bound) => runBossGeneration(ctx, adventureId, bound, options),
   );
 }
 

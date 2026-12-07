@@ -16,7 +16,7 @@ import {
   questVersion,
   skill,
 } from "../db/schema";
-import { createTestDatabase, localContext, type TestDatabase } from "../test-support";
+import { createTestDatabase, localContext, resetAiUsage, type TestDatabase } from "../test-support";
 import { openBossQuest } from "./boss-quest";
 import { deleteAdventure } from "./editing";
 import { generateAdventure } from "./generate-adventure";
@@ -37,7 +37,7 @@ afterAll(async () => {
 });
 beforeEach(async () => {
   await t.db.execute(sql`DELETE FROM adventure`);
-  await t.db.execute(sql`DELETE FROM ai_call_counter`);
+  await resetAiUsage(t.db);
 });
 
 const logger: AiLogger = { warn: () => undefined };
@@ -309,7 +309,7 @@ describe("simultaneous first opens share one generation", () => {
    * A model whose answers wait until `release()`. The prompt picks the content,
    * and `fail` makes every call a rate limit instead.
    */
-  function delayedRuntime(options: { fail?: boolean } = {}) {
+  function delayedRuntime(options: { fail?: boolean; perLearner?: number } = {}) {
     let release = () => {};
     const gate = new Promise<void>((resolve) => (release = resolve));
     const model = new MockLanguageModelV4({
@@ -344,7 +344,11 @@ describe("simultaneous first opens share one generation", () => {
     });
     const runtime = createAiRuntime({
       db: t.db,
-      env: { [ENV.provider]: "gemini", [ENV.geminiApiKey]: "fake-key" },
+      env: {
+        [ENV.provider]: "gemini",
+        [ENV.geminiApiKey]: "fake-key",
+        [ENV.maxConcurrentPerLearner]: String(options.perLearner ?? 1),
+      },
       logger,
       factories: { ...defaultFactories, gemini: () => model as AiLanguageModel },
     });
@@ -376,7 +380,7 @@ describe("simultaneous first opens share one generation", () => {
     expect((await contentCounts(skills[0].id)).quests).toHaveLength(1);
   });
 
-  it("gives both requests the same failure, and a later open tries again", async () => {
+  it("lets the waiting request take over when the first one fails, and a later open tries again", async () => {
     const { adventureId, skills } = await newAdventure(runtimeFor());
     const { runtime, model, release } = delayedRuntime({ fail: true });
 
@@ -384,11 +388,13 @@ describe("simultaneous first opens share one generation", () => {
       open(skills[0].id, adventureId, runtime),
       open(skills[0].id, adventureId, runtime),
     ]);
+    // Only the lease holder calls the provider while it is running.
     await waitForCalls(model, 1);
     release();
     const [a, b] = await both;
 
-    expect(model.doGenerateCalls).toHaveLength(1);
+    // The first failed and freed the lease; the waiting request then tried once itself.
+    expect(model.doGenerateCalls).toHaveLength(2);
     expect(a).toMatchObject({ state: "not_generated", failureType: "rate_limited" });
     expect(b).toEqual(a);
 
@@ -413,7 +419,7 @@ describe("simultaneous first opens share one generation", () => {
   it("generates different Skills independently", async () => {
     const { adventureId, skills } = await newAdventure(runtimeFor());
     await complete(skills[0].id);
-    const { runtime, model, release } = delayedRuntime();
+    const { runtime, model, release } = delayedRuntime({ perLearner: 2 });
 
     // Both calls are waiting at once: neither Skill waits for the other.
     const both = Promise.all([

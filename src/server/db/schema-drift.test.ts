@@ -22,6 +22,9 @@ describe("migrations and schema", () => {
       [
         "adventure",
         "ai_call_counter",
+        "ai_control",
+        "ai_learner_counter",
+        "ai_lease",
         "ai_usage",
         "attempt",
         "boss_attempt",
@@ -119,6 +122,7 @@ describe("migrations and schema", () => {
     expect(recorded.map((r) => String(r.name))).toEqual([
       "0001_baseline.sql",
       "0002_rls_policy_performance.sql",
+      "0003_ai_usage_controls.sql",
     ]);
     expect(await runPgMigrations(t.pg.adminUrl)).toEqual([]);
   });

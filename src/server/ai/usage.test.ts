@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { aiUsage } from "../db/schema";
-import { createTestDatabase, localContext, type TestDatabase } from "../test-support";
+import { createTestDatabase, localContext, resetAiUsage, type TestDatabase } from "../test-support";
 import { generateAdventure } from "../use-cases/generate-adventure";
 import type { UseCaseContext } from "../use-cases/result";
 import { ENV, type AiLogger } from "./config";
@@ -27,7 +27,7 @@ afterAll(async () => {
 });
 beforeEach(async () => {
   await t.db.execute(sql`DELETE FROM ai_usage`);
-  await t.db.execute(sql`DELETE FROM ai_call_counter`);
+  await resetAiUsage(t.db);
 });
 
 /** A runtime whose fixture model's results can be changed before they return. */
@@ -98,8 +98,8 @@ describe("recording AI usage", () => {
         inputTokens: 1000,
         outputTokens: 2000,
         estimatedCostUsd: expect.closeTo(0.033, 10),
-        // The PostgreSQL schema's optional attribution; usage rows stay unattributed.
-        learnerId: null,
+        // The call is attributed to the Learner who made it (an id only).
+        learnerId: ctx.learner.id,
       },
     ]);
     expect(logs).toEqual([]);
@@ -218,7 +218,7 @@ describe("recording AI usage", () => {
     }
   });
 
-  it("stores no Goal, background or Learner identity", async () => {
+  it("stores no Goal or background, and the Learner only as an id", async () => {
     const { runtime } = setup(PRICES);
     const result = await generateAdventure(
       ctx,
@@ -232,7 +232,11 @@ describe("recording AI usage", () => {
     expect(result.ok && result.value.status).toBe("created");
     const stored = await t.db.execute(sql`SELECT * FROM ai_usage`);
     expect(stored).toHaveLength(2);
-    const everything = JSON.stringify(stored);
+    expect(stored.map((r) => r.learner_id)).toEqual([ctx.learner.id, ctx.learner.id]);
+    // Everything except the Learner id column carries nothing about the Learner.
+    const everything = JSON.stringify(
+      stored.map((r) => Object.fromEntries(Object.entries(r).filter(([k]) => k !== "learner_id"))),
+    );
     expect(everything).not.toContain("zebra");
     expect(everything).not.toContain(ctx.learner.id);
   });

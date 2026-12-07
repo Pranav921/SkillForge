@@ -37,6 +37,11 @@ const BLANK_SETTINGS = {
   SKILLFORGE_ANTHROPIC_MODEL: "",
   SKILLFORGE_ANTHROPIC_EFFORT: "",
   SKILLFORGE_AI_DAILY_CAP: "",
+  SKILLFORGE_AI_DAILY_CAP_PER_LEARNER: "",
+  SKILLFORGE_AI_DAILY_BUDGET_USD: "",
+  SKILLFORGE_AI_MAX_CONCURRENT_PER_LEARNER: "",
+  SKILLFORGE_AI_MAX_CONCURRENT: "",
+  SKILLFORGE_AI_DISABLED: "",
   SKILLFORGE_AI_PREFETCH: "",
   SKILLFORGE_AI_TIMEOUT_MS: "",
   SKILLFORGE_AI_PRICES: "",
@@ -111,6 +116,9 @@ export default defineConfig({
         // The fixture provider is honoured only with this test flag.
         SKILLFORGE_AI_FIXTURE_ENABLED: "1",
         SKILLFORGE_AI_DAILY_CAP: "500",
+        // One local Learner makes every call of every spec, so the per-Learner
+        // cap must not be the thing the specs hit.
+        SKILLFORGE_AI_DAILY_CAP_PER_LEARNER: "500",
         SKILLFORGE_DATABASE_URL: E2E_AI_DATABASE_URL,
         SKILLFORGE_DIST_DIR: ".next-e2e-ai",
         SKILLFORGE_DEV_CACHE: "off",

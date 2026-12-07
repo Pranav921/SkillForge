@@ -1,4 +1,4 @@
-import { eq, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { MockLanguageModelV4 } from "ai/test";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
@@ -19,7 +19,7 @@ import type { AiLanguageModel } from "../ai/fixture-model";
 import { generateContent, type GenerationRequest } from "../ai/pipeline";
 import { createAiRuntime, defaultFactories } from "../ai/runtime";
 import { adventure, bossQuest, bossQuestVersion, lesson, questVersion, skill } from "../db/schema";
-import { createTestDatabase, localContext, type TestDatabase } from "../test-support";
+import { createTestDatabase, localContext, resetAiUsage, type TestDatabase } from "../test-support";
 import { generateBossContent, generateSkillContent } from "./content-generation";
 import { generateAdventure } from "./generate-adventure";
 import type { UseCaseContext } from "./result";
@@ -230,7 +230,7 @@ afterAll(async () => {
   await t.cleanup();
 });
 beforeEach(async () => {
-  await t.db.execute(sql`DELETE FROM ai_call_counter`);
+  await resetAiUsage(t.db);
 });
 
 async function skillOfType(type: "knowledge" | "practical") {

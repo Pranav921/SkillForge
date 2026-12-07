@@ -202,6 +202,36 @@ export const aiCallCounter = skillforge.table("ai_call_counter", {
   /** UTC day, YYYY-MM-DD. */
   day: text("day").primaryKey().notNull(),
   calls: integer("calls").notNull(),
+  /** Estimated spend of the day in USD (an estimate, never a bill). */
+  spendUsd: numeric("spend_usd", { mode: "number" }).notNull().default(0),
+});
+
+/** Attempted provider calls per Learner per UTC day. Ids and counts only. */
+export const aiLearnerCounter = skillforge.table(
+  "ai_learner_counter",
+  {
+    day: text("day").notNull(),
+    learnerId: text("learner_id")
+      .notNull()
+      .references(() => learner.id, { onDelete: "cascade" }),
+    calls: integer("calls").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.day, t.learnerId] })],
+);
+
+/** The emergency disable flag: exactly one row (id 1). */
+export const aiControl = skillforge.table("ai_control", {
+  id: integer("id").primaryKey().notNull(),
+  disabled: boolean("disabled").notNull(),
+});
+
+/** Concurrency slots and per-content leases; each expires on its own. */
+export const aiLease = skillforge.table("ai_lease", {
+  key: text("key").primaryKey().notNull(),
+  kind: text("kind", { enum: ["slot", "content"] }).notNull(),
+  learnerId: text("learner_id").references(() => learner.id, { onDelete: "cascade" }),
+  token: text("token").notNull(),
+  validUntil: timestamp("valid_until").notNull(),
 });
 
 /**

@@ -121,9 +121,12 @@ const STARTER_TREES_LINK = (
  */
 export function GoalForm({
   aiAvailable,
+  pausedMessage,
   adventures,
 }: {
   aiAvailable: boolean;
+  /** Set when AI is paused by the site owner: shown instead of the "no provider" text. */
+  pausedMessage?: string;
   adventures: ListedAdventure[];
 }) {
   const router = useRouter();
@@ -332,8 +335,9 @@ export function GoalForm({
       )}
       {!aiAvailable && (
         <p role="note">
-          AI is unavailable: building an Adventure from a Goal needs an AI provider, and none
-          is set up. Starter Trees work without one, so you can{" "}
+          {pausedMessage ??
+            "AI is unavailable: building an Adventure from a Goal needs an AI provider, and none is set up."}{" "}
+          Starter Trees work without one, so you can{" "}
           <a href="#starter-trees-heading" className="underline">
             start from a Starter Tree
           </a>{" "}

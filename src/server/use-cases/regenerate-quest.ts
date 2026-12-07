@@ -49,7 +49,9 @@ export async function regenerateQuest(
     return fail("skill_completed", "A Completed Skill's Quest cannot be regenerated.");
   }
   if (!options.runtime?.model) {
-    return fail("ai_unavailable", FAILURE_MESSAGES.ai_unavailable);
+    return options.runtime?.config.settings.disabled
+      ? fail("ai_unavailable", FAILURE_MESSAGES.ai_paused)
+      : fail("ai_unavailable", FAILURE_MESSAGES.ai_unavailable);
   }
 
   const { lessonRow, previous } = await ctx.tx(async (tx) => {
@@ -63,8 +65,9 @@ export async function regenerateQuest(
   if (!lessonRow || !previous) return fail("not_found", "Quest not found.");
 
   const brief = await loadAdventureBrief(ctx, row.adventureId);
+  // Reservations, the concurrency slot and usage rows are bound to this Learner.
   const outcome = await generateContent(
-    options.runtime,
+    options.runtime.forLearner(ctx.learner.id),
     {
       kind: "skillContent",
       ...brief,

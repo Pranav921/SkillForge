@@ -12,7 +12,13 @@ import {
   questVersion,
   skill,
 } from "../db/schema";
-import { createTestDatabase, localContext, withLearner, type TestDatabase } from "../test-support";
+import {
+  createTestDatabase,
+  localContext,
+  resetAiUsage,
+  withLearner,
+  type TestDatabase,
+} from "../test-support";
 import { getAdventure } from "./adventures";
 import { generateAdventure, type GenerateAdventureOutcome } from "./generate-adventure";
 import type { UseCaseContext } from "./result";
@@ -31,7 +37,7 @@ afterAll(async () => {
 beforeEach(async () => {
   // Adventures cascade to their Skills, prerequisites and Boss Quest.
   await t.db.execute(sql`DELETE FROM adventure`);
-  await t.db.execute(sql`DELETE FROM ai_call_counter`);
+  await resetAiUsage(t.db);
 });
 
 const logger: AiLogger = { warn: () => undefined };

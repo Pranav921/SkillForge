@@ -13,7 +13,7 @@ import {
   questVersion,
   skill,
 } from "../db/schema";
-import { createTestDatabase, learnerContext, type TestDatabase } from "../test-support";
+import { createTestDatabase, learnerContext, resetAiUsage, type TestDatabase } from "../test-support";
 import { getAdventure, getDashboard } from "./adventures";
 import {
   completeCapstone,
@@ -58,7 +58,7 @@ afterAll(async () => {
 });
 beforeEach(async () => {
   await t.db.execute(sql`DELETE FROM adventure`);
-  await t.db.execute(sql`DELETE FROM ai_call_counter`);
+  await resetAiUsage(t.db);
 });
 
 async function start(ctx: UseCaseContext) {
@@ -274,8 +274,15 @@ describe("Regeneration under contention", () => {
       regenerateQuest(a, { skillId, adventureId }, { runtime: runtime(), logger }),
     ]);
     expect(results.filter((r) => r.ok && r.value.status === "regenerated")).toHaveLength(1);
-    const loser = results.find((r) => !r.ok);
-    expect(loser).toMatchObject({ ok: false, error: { code: "invalid_input" } });
+    // The other is refused: busy (one generation per Learner at a time) or, if
+    // it got a slot after the first finished, a stale-version conflict.
+    const loser = results.find((r) => !(r.ok && r.value.status === "regenerated"));
+    expect(loser).toBeDefined();
+    if (loser?.ok) {
+      expect(loser.value).toMatchObject({ status: "failed", failureType: "busy" });
+    } else {
+      expect(loser).toMatchObject({ ok: false, error: { code: "invalid_input" } });
+    }
     const rows = await versions(skillId);
     expect(rows.map((v) => [v.version, v.isCurrent])).toEqual([
       [1, false],

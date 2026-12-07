@@ -70,7 +70,10 @@ These are server-side environment variables; see the README for the full list. N
 | `SKILLFORGE_GEMINI_MODEL` | Optional. The code default is `gemini-3.8-flash`. |
 | `SKILLFORGE_GEMINI_THINKING_LEVEL` | Optional. The default is `low`; use `default` for a model without thinking levels. |
 | `SKILLFORGE_ANTHROPIC_MODEL` | Required for `anthropic`. There is no default. |
-| `SKILLFORGE_AI_DAILY_CAP` | Keep it low, for example `20`. It is the install's total spending guard. |
+| `SKILLFORGE_AI_DAILY_CAP`, `SKILLFORGE_AI_DAILY_CAP_PER_LEARNER`, `SKILLFORGE_AI_DAILY_BUDGET_USD` | Keep them low (the defaults are 150 calls, 25 per Learner and an estimated 3.00 USD a day). If you set the budget, `SKILLFORGE_AI_PRICES` must price the model. They are the install's spending guards; the figures are estimates, not a bill. |
+| `SKILLFORGE_AI_MAX_CONCURRENT_PER_LEARNER`, `SKILLFORGE_AI_MAX_CONCURRENT` | Optional; the defaults are 1 and 3. |
+| `SKILLFORGE_AI_DISABLED` | Set to `1` to pause AI everywhere. The database flag `skillforge.ai_control` does the same without a redeploy. |
+| `SKILLFORGE_AI_PREFETCH` | Leave unset (off) in production. |
 | `SKILLFORGE_AI_PRICES` | Optional. It enables cost estimates in the evaluation report. |
 | `SKILLFORGE_AI_FIXTURE_ENABLED`, `SKILLFORGE_OFFER_SAMPLE` | Leave unset. They are test-only. |
 

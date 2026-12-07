@@ -112,8 +112,9 @@ export async function generateAdventure(
   if (!parsed.ok) return parsed;
   const { goal, startingDifficulty, background } = parsed.value;
 
+  // Reservations, the concurrency slot and usage rows are bound to this Learner.
   const outcome = await generateContent(
-    options.runtime,
+    options.runtime.forLearner(ctx.learner.id),
     { kind: "outline", goal, startingDifficulty, ...(background ? { background } : {}) },
     { abortSignal: options.abortSignal, logger: options.logger },
   );

@@ -5,6 +5,7 @@ import { Suspense } from "react";
 import { after, connection } from "next/server";
 import { pageTitle } from "@/lib/app-info";
 import { getAiRuntime } from "@/server/ai/instance";
+import { FAILURE_MESSAGES } from "@/server/ai/pipeline";
 import { getUseCaseContext } from "@/server/context";
 import { getAdventure } from "@/server/use-cases/adventures";
 import {
@@ -166,6 +167,7 @@ async function Quest({ params }: { params: Props["params"] }) {
           message={skill.message}
           adventureId={adventureId}
           aiAvailable={Boolean(runtime?.model)}
+          pausedMessage={runtime?.config.settings.disabled ? FAILURE_MESSAGES.ai_paused : undefined}
         />
       </>
     );

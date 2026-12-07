@@ -185,9 +185,14 @@ describe("fixture guard", () => {
 });
 
 describe("limits, timeout and prices", () => {
-  it("has defaults, including a cap of 50", () => {
+  it("has defaults, including a site cap of 150 and 25 per Learner", () => {
     const { config } = load({});
-    expect(config.settings.dailyCap).toBe(50);
+    expect(config.settings.dailyCap).toBe(150);
+    expect(config.settings.dailyCapPerLearner).toBe(25);
+    expect(config.settings.dailyBudgetUsd).toBe(3);
+    expect(config.settings.maxConcurrentPerLearner).toBe(1);
+    expect(config.settings.maxConcurrent).toBe(3);
+    expect(config.settings.disabled).toBe(false);
     expect(config.settings.timeoutMs).toBe(DEFAULTS.timeoutMs);
     expect(config.settings.maxOutputTokens).toEqual(DEFAULTS.maxOutputTokens);
     expect(config.settings.prices).toEqual({});
@@ -231,7 +236,7 @@ describe("limits, timeout and prices", () => {
       [ENV.timeoutMs]: "0",
       [ENV.prices]: "{not json",
     });
-    expect(config.settings.dailyCap).toBe(50);
+    expect(config.settings.dailyCap).toBe(150);
     expect(config.settings.timeoutMs).toBe(DEFAULTS.timeoutMs);
     expect(config.settings.prices).toEqual({});
     expect(logs).toHaveLength(3);
@@ -239,6 +244,78 @@ describe("limits, timeout and prices", () => {
 
   it("allows a cap of 0", () => {
     expect(load({ [ENV.dailyCap]: "0" }).config.settings.dailyCap).toBe(0);
+  });
+});
+
+describe("usage controls", () => {
+  it("reads the per-Learner cap, the budget and the concurrency limits", () => {
+    const { config, logs } = load({
+      [ENV.dailyCapPerLearner]: "4",
+      [ENV.dailyBudgetUsd]: "1.50",
+      [ENV.maxConcurrentPerLearner]: "2",
+      [ENV.maxConcurrent]: "5",
+    });
+    expect(config.settings).toMatchObject({
+      dailyCapPerLearner: 4,
+      dailyBudgetUsd: 1.5,
+      maxConcurrentPerLearner: 2,
+      maxConcurrent: 5,
+    });
+    expect(logs).toEqual([]);
+  });
+
+  it("logs and falls back to the default for an invalid value", () => {
+    const { config, logs } = load({
+      [ENV.dailyCapPerLearner]: "-1",
+      [ENV.dailyBudgetUsd]: "lots",
+      [ENV.maxConcurrentPerLearner]: "1.5",
+      [ENV.maxConcurrent]: "x",
+    });
+    expect(config.settings).toMatchObject({
+      dailyCapPerLearner: 25,
+      dailyBudgetUsd: 3,
+      maxConcurrentPerLearner: 1,
+      maxConcurrent: 3,
+    });
+    expect(logs).toHaveLength(4);
+  });
+
+  it("makes AI unavailable everywhere with SKILLFORGE_AI_DISABLED=1", () => {
+    const { config } = load({
+      [ENV.provider]: "fixture",
+      [ENV.fixtureFlag]: "1",
+      [ENV.disabled]: "1",
+    });
+    expect(config.available).toBe(false);
+    expect(config.settings.disabled).toBe(true);
+  });
+
+  it("fails closed, with a logged message, when a budget is set but the model has no price", () => {
+    const env = {
+      [ENV.provider]: "gemini",
+      [ENV.geminiApiKey]: "g-key-123456",
+      [ENV.dailyBudgetUsd]: "2",
+    };
+    const closed = load(env);
+    expect(closed.config.available).toBe(false);
+    expect(closed.logs.join("\n")).toContain(ENV.prices);
+
+    const priced = load({
+      ...env,
+      [ENV.prices]: JSON.stringify({
+        [DEFAULTS.geminiModel]: { inputPerMTok: 1, outputPerMTok: 2 },
+      }),
+    });
+    expect(priced.config.available).toBe(true);
+  });
+
+  it("keeps a budget of 0 available to configure, so every call is refused at reservation", () => {
+    const { config } = load({
+      [ENV.provider]: "gemini",
+      [ENV.geminiApiKey]: "g-key-123456",
+      [ENV.dailyBudgetUsd]: "0",
+    });
+    expect(config.settings.dailyBudgetUsd).toBe(0);
   });
 });
 

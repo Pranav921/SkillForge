@@ -2,12 +2,17 @@ import { existsSync, readFileSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { APICallError } from "ai";
-import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { ENV, loadAiConfig } from "../ai/config";
 import { createFixtureModel } from "../ai/fixture-model";
 import { createAiRuntime, defaultFactories, type AiRuntime } from "../ai/runtime";
-import { createTestDatabase, makeTempDir, removeDir, type TestDatabase } from "../test-support";
+import {
+  createTestDatabase,
+  makeTempDir,
+  removeDir,
+  resetAiUsage,
+  type TestDatabase,
+} from "../test-support";
 import {
   EVAL_ENV,
   EVALUATION_INPUTS,
@@ -42,7 +47,7 @@ afterAll(async () => {
   for (const d of dirs) await removeDir(d);
 });
 beforeEach(async () => {
-  await t.db.execute(sql`DELETE FROM ai_call_counter`);
+  await resetAiUsage(t.db);
 });
 
 function runtimeFor(env: Record<string, string>, makeModel = createFixtureModel): AiRuntime {

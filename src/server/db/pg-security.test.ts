@@ -300,12 +300,30 @@ describe("two Learners (RLS enforced for the app role)", () => {
 
   it("the global accounting tables allow only what the code does", async () => {
     const day = `test-${randomUUID()}`;
-    await t.app`INSERT INTO skillforge.ai_call_counter (day, calls) VALUES (${day}, 1)
-      ON CONFLICT (day) DO UPDATE SET calls = skillforge.ai_call_counter.calls + 1`;
-    await t.app`INSERT INTO skillforge.ai_call_counter (day, calls) VALUES (${day}, 1)
-      ON CONFLICT (day) DO UPDATE SET calls = skillforge.ai_call_counter.calls + 1`;
+    // The global counters, the spend total, the disable flag, the per-Learner
+    // counters and the leases are reachable only through the functions.
+    for (const table of ["ai_call_counter", "ai_learner_counter", "ai_control", "ai_lease"]) {
+      await expect(
+        t.app.unsafe(`SELECT * FROM skillforge.${table}`),
+      ).rejects.toMatchObject({ code: "42501" });
+    }
+    await expect(
+      t.app`INSERT INTO skillforge.ai_call_counter (day, calls) VALUES (${day}, 1)`,
+    ).rejects.toMatchObject({ code: "42501" });
+    await expect(
+      t.app`UPDATE skillforge.ai_call_counter SET spend_usd = 0`,
+    ).rejects.toMatchObject({ code: "42501" });
+    await expect(
+      t.app`UPDATE skillforge.ai_control SET disabled = true`,
+    ).rejects.toMatchObject({ code: "42501" });
+    await expect(
+      t.app`UPDATE skillforge.ai_lease SET valid_until = now()`,
+    ).rejects.toMatchObject({ code: "42501" });
+    // The reservation function works and is the way in.
+    const [reserved] = await t.app`SELECT skillforge.ai_reserve_call(${day}, 5, 5, 3.0) AS r`;
+    expect(reserved.r).toBe("ok");
     const rows = await t.admin`SELECT calls FROM skillforge.ai_call_counter WHERE day = ${day}`;
-    expect(rows[0].calls).toBe(2);
+    expect(rows[0].calls).toBe(1);
     await t.admin`DELETE FROM skillforge.ai_call_counter WHERE day = ${day}`;
 
     await t.app`INSERT INTO skillforge.ai_usage (id, created_at, provider, model, call_kind)

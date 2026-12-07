@@ -1,10 +1,9 @@
-import { sql } from "drizzle-orm";
 import { APICallError } from "ai";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { makeBossContent, makeOutline, makeSkillContent } from "@/domain/content/fixtures";
 import type { Question } from "@/domain/content/schemas";
 import { STARTING_DIFFICULTIES, type StartingDifficulty } from "@/domain/goal";
-import { createTestDatabase, type TestDatabase } from "../test-support";
+import { createTestDatabase, resetAiUsage, type TestDatabase } from "../test-support";
 import { CALL_KINDS, ENV, type AiLogger } from "./config";
 import { createFixtureModel, type AiLanguageModel } from "./fixture-model";
 import {
@@ -35,7 +34,7 @@ afterAll(async () => {
   await t.cleanup();
 });
 beforeEach(async () => {
-  await t.db.execute(sql`DELETE FROM ai_call_counter`);
+  await resetAiUsage(t.db);
 });
 
 function setup(env: Record<string, string> = {}) {

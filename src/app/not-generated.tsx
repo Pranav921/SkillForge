@@ -15,11 +15,14 @@ export function NotGenerated({
   message,
   adventureId,
   aiAvailable,
+  pausedMessage,
 }: {
   what: string;
   message: string;
   adventureId: string;
   aiAvailable: boolean;
+  /** Set when AI is paused by the site owner: shown instead of the "no provider" text. */
+  pausedMessage?: string;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -47,10 +50,14 @@ export function NotGenerated({
         </>
       ) : (
         <>
-          <p>
-            AI is unavailable: generating the {what} needs an AI provider, and none is set
-            up.
-          </p>
+          {pausedMessage ? (
+            <p>{pausedMessage}</p>
+          ) : (
+            <p>
+              AI is unavailable: generating the {what} needs an AI provider, and none is set
+              up.
+            </p>
+          )}
           <Link href={`/adventures/${adventureId}`} className="btn btn-primary self-start">
             Back to the Skill Tree
           </Link>

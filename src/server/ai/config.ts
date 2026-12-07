@@ -34,7 +34,15 @@ export const ENV = {
   anthropicApiKey: "SKILLFORGE_ANTHROPIC_API_KEY",
   anthropicModel: "SKILLFORGE_ANTHROPIC_MODEL",
   anthropicEffort: "SKILLFORGE_ANTHROPIC_EFFORT",
+  /** The global daily cap on provider calls. */
   dailyCap: "SKILLFORGE_AI_DAILY_CAP",
+  dailyCapPerLearner: "SKILLFORGE_AI_DAILY_CAP_PER_LEARNER",
+  /** Decimal USD: the global daily estimated-spend cap. */
+  dailyBudgetUsd: "SKILLFORGE_AI_DAILY_BUDGET_USD",
+  maxConcurrentPerLearner: "SKILLFORGE_AI_MAX_CONCURRENT_PER_LEARNER",
+  maxConcurrent: "SKILLFORGE_AI_MAX_CONCURRENT",
+  /** Exactly `1` pauses AI for everyone (a database flag does the same live). */
+  disabled: "SKILLFORGE_AI_DISABLED",
   /** Only the exact value `next-skill` turns prefetching on. */
   prefetch: "SKILLFORGE_AI_PREFETCH",
   timeoutMs: "SKILLFORGE_AI_TIMEOUT_MS",
@@ -50,7 +58,11 @@ export const ENV = {
 } as const satisfies Record<string, string | Record<string, string>>;
 
 export const DEFAULTS = {
-  dailyCap: 50,
+  dailyCap: 150,
+  dailyCapPerLearner: 25,
+  dailyBudgetUsd: 3,
+  maxConcurrentPerLearner: 1,
+  maxConcurrent: 3,
   timeoutMs: 60_000,
   geminiModel: "gemini-3.8-flash",
   geminiThinkingLevel: "low",
@@ -87,7 +99,16 @@ export interface ModelPrice {
 }
 
 export interface AiSettings {
+  /** Global provider calls per UTC day. */
   dailyCap: number;
+  /** Provider calls per Learner per UTC day. */
+  dailyCapPerLearner: number;
+  /** Global estimated spend per UTC day, in USD. 0 refuses every call. */
+  dailyBudgetUsd: number;
+  maxConcurrentPerLearner: number;
+  maxConcurrent: number;
+  /** `SKILLFORGE_AI_DISABLED=1`: AI is paused everywhere. */
+  disabled: boolean;
   timeoutMs: number;
   /** Opt-in: write the recommended next Skill's content in the background. */
   prefetchNextSkill: boolean;
@@ -166,6 +187,23 @@ function readInt(
   return n;
 }
 
+/** A decimal number of at least 0; invalid values are logged and replaced by the default. */
+function readDecimal(
+  env: AiEnv,
+  name: string,
+  fallback: number,
+  warn: (m: string) => void,
+): { value: number; set: boolean } {
+  const raw = trimmed(env[name]);
+  if (raw === undefined) return { value: fallback, set: false };
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 0) {
+    warn(`${name} must be a number of at least 0; using ${fallback}.`);
+    return { value: fallback, set: false };
+  }
+  return { value: n, set: true };
+}
+
 function readPrices(
   env: AiEnv,
   warn: (m: string) => void,
@@ -228,8 +266,26 @@ export function loadAiConfig(
   const base = options.logger ?? consoleLogger;
   const warn = (m: string) => base.warn(redactSecrets(m, secrets));
 
+  const budget = readDecimal(env, ENV.dailyBudgetUsd, DEFAULTS.dailyBudgetUsd, warn);
   const settings: AiSettings = {
     dailyCap: readInt(env, ENV.dailyCap, DEFAULTS.dailyCap, 0, warn),
+    dailyCapPerLearner: readInt(
+      env,
+      ENV.dailyCapPerLearner,
+      DEFAULTS.dailyCapPerLearner,
+      0,
+      warn,
+    ),
+    dailyBudgetUsd: budget.value,
+    maxConcurrentPerLearner: readInt(
+      env,
+      ENV.maxConcurrentPerLearner,
+      DEFAULTS.maxConcurrentPerLearner,
+      0,
+      warn,
+    ),
+    maxConcurrent: readInt(env, ENV.maxConcurrent, DEFAULTS.maxConcurrent, 0, warn),
+    disabled: trimmed(env[ENV.disabled]) === "1",
     timeoutMs: readInt(env, ENV.timeoutMs, DEFAULTS.timeoutMs, 1, warn),
     // Exactly `next-skill`; unset, empty or any other value is off.
     prefetchNextSkill: env[ENV.prefetch] === PREFETCH_NEXT_SKILL,
@@ -266,7 +322,23 @@ export function loadAiConfig(
     );
   };
 
+  // A budget that was set needs a price for the model, or the spend could not be
+  // counted: AI is then unavailable (fails closed). A budget of 0 refuses every
+  // call anyway, so it needs no price.
+  const failClosedOnPrice = (provider: ProviderName, model: string): AiConfig | null => {
+    if (!budget.set || budget.value <= 0 || settings.prices[model]) return null;
+    return unavailable(
+      provider,
+      `${ENV.dailyBudgetUsd} is set but ${ENV.prices} has no price for the configured model.`,
+      true,
+    );
+  };
+
   const raw = trimmed(env[ENV.provider]);
+  if (settings.disabled) {
+    const known = (PROVIDER_NAMES as readonly string[]).includes(raw ?? "none");
+    return unavailable(known ? ((raw ?? "none") as ProviderName) : "none", PAUSED_REASON, false);
+  }
   if (raw === undefined || raw === "none") {
     return unavailable("none", "No AI provider is configured.", false);
   }
@@ -297,6 +369,8 @@ export function loadAiConfig(
         true,
       );
     }
+    const closed = failClosedOnPrice(provider, "fixture");
+    if (closed) return closed;
     return withHidden(
       { provider, available: true, model: "fixture", settings },
       undefined,
@@ -319,6 +393,8 @@ export function loadAiConfig(
         true,
       );
     }
+    const closed = failClosedOnPrice(provider, model);
+    if (closed) return closed;
     return withHidden(
       { provider, available: true, model, ...(thinkingLevel ? { thinkingLevel } : {}), settings },
       apiKey,
@@ -340,11 +416,21 @@ export function loadAiConfig(
       true,
     );
   }
+  const closed = failClosedOnPrice(provider, model);
+  if (closed) return closed;
   return withHidden(
     { provider, available: true, model, ...(effort ? { effort } : {}), settings },
     apiKey,
     secrets,
   );
+}
+
+/** Why AI is unavailable when `SKILLFORGE_AI_DISABLED=1`. */
+const PAUSED_REASON = "AI is paused (SKILLFORGE_AI_DISABLED=1).";
+
+/** True when AI is unavailable because of the emergency disable. */
+export function isPausedConfig(config: AiConfig): boolean {
+  return config.settings.disabled;
 }
 
 /** The only view of AI status that may reach a client. No settings, no secrets. */

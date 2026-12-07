@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, readdir, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { sql } from "drizzle-orm";
 import postgres, { type Sql, type TransactionSql } from "postgres";
 import { inject } from "vitest";
 import {
@@ -281,6 +282,20 @@ export async function learnerContext(
     tx.insert(learner).values({ id: learnerId, createdAt: new Date() }).onConflictDoNothing(),
   );
   return ctx;
+}
+
+// ------------------------------------------------------------------ AI usage
+
+/**
+ * Empties every AI usage table (the day's global totals, the per-Learner counters
+ * and the leases), so a test starts with the full daily allowance. `db` is the
+ * owner database of `createTestDatabase()`.
+ */
+export async function resetAiUsage(db: AppDb): Promise<void> {
+  await db.execute(sql`DELETE FROM skillforge.ai_lease`);
+  await db.execute(sql`DELETE FROM skillforge.ai_learner_counter`);
+  await db.execute(sql`DELETE FROM skillforge.ai_call_counter`);
+  await db.execute(sql`UPDATE skillforge.ai_control SET disabled = false`);
 }
 
 // ------------------------------------------------------------ temp directories

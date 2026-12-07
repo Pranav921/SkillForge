@@ -3,7 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { ENV, type AiLogger } from "@/server/ai/config";
 import { createAiRuntime, type AiRuntime } from "@/server/ai/runtime";
 import { adventure, aiCallCounter, questVersion, skill } from "@/server/db/schema";
-import { createTestDatabase, localContext, type TestDatabase } from "@/server/test-support";
+import { createTestDatabase, localContext, resetAiUsage, type TestDatabase } from "@/server/test-support";
 import { generateAdventure } from "@/server/use-cases/generate-adventure";
 import { openSkill } from "@/server/use-cases/knowledge-quest";
 import type { UseCaseContext } from "@/server/use-cases/result";
@@ -40,7 +40,7 @@ afterAll(async () => {
 });
 beforeEach(async () => {
   await t.db.execute(sql`DELETE FROM adventure`);
-  await t.db.execute(sql`DELETE FROM ai_call_counter`);
+  await resetAiUsage(t.db);
   runtime = createAiRuntime({ db: t.db, env: FIXTURE_ENV, logger });
   state.runtime = runtime;
 });

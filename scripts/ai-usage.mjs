@@ -76,6 +76,53 @@ function report(rows) {
   }
 }
 
+/** Per UTC day and Learner id (nothing else about the Learner): attempted and recorded calls. */
+async function perLearnerRows(tx) {
+  const [{ table }] = await tx`SELECT to_regclass('skillforge.ai_learner_counter') IS NOT NULL AS table`;
+  if (!table) return [];
+  return tx`
+    WITH recorded AS (
+      SELECT to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day, learner_id,
+        COUNT(*)::int AS calls,
+        SUM(estimated_cost_usd)::float8 AS cost,
+        (COUNT(*) - COUNT(estimated_cost_usd))::int AS unpriced
+      FROM skillforge.ai_usage
+      WHERE learner_id IS NOT NULL
+      GROUP BY 1, 2
+    ),
+    keys AS (
+      SELECT day, learner_id FROM recorded
+      UNION SELECT day, learner_id FROM skillforge.ai_learner_counter
+    )
+    SELECT keys.day AS day, keys.learner_id AS learner,
+      counter.calls AS attempted,
+      COALESCE(recorded.calls, 0) AS calls,
+      recorded.cost AS cost,
+      COALESCE(recorded.unpriced, 0) AS unpriced
+    FROM keys
+    LEFT JOIN recorded ON recorded.day = keys.day AND recorded.learner_id = keys.learner_id
+    LEFT JOIN skillforge.ai_learner_counter AS counter
+      ON counter.day = keys.day AND counter.learner_id = keys.learner_id
+    ORDER BY keys.day DESC, keys.learner_id
+    LIMIT 100`;
+}
+
+function reportLearners(rows) {
+  console.log("\nPer Learner (Learner ids only; the latest 100 day and Learner pairs)\n");
+  console.log("Day        Learner                                Attempted   Calls  Estimated cost");
+  for (const r of rows) {
+    console.log(
+      [
+        r.day.padEnd(10),
+        String(r.learner).padEnd(38),
+        (r.attempted === null ? "" : count(r.attempted)).padStart(9),
+        String(r.calls).padStart(7),
+        ` ${money(r)}`,
+      ].join(" "),
+    );
+  }
+}
+
 async function main() {
   const url = adminUrl();
   if (!url) {
@@ -126,6 +173,8 @@ async function main() {
     }
     if (rows.length === 0) console.log("No AI calls are recorded yet.");
     else report([...rows]);
+    const learners = await sql.begin("read only", (tx) => perLearnerRows(tx));
+    if (learners.length > 0) reportLearners(learners);
     console.log(`\n${ATTEMPTED_FOOTER}\n${FOOTER}`);
   } finally {
     await sql.end({ timeout: 5 });

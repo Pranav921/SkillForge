@@ -157,10 +157,16 @@ export interface EvaluationPlan {
 }
 
 async function callsUsedToday(db: AppDb, now: Date): Promise<number> {
-  const rows = await db.execute<{ calls: number }>(
-    sql`SELECT calls FROM skillforge.ai_call_counter WHERE day = ${utcDay(now)}`,
-  );
-  return rows[0] ? Number(rows[0].calls) : 0;
+  try {
+    const rows = await db.execute<{ calls: number }>(
+      sql`SELECT calls FROM skillforge.ai_call_counter WHERE day = ${utcDay(now)}`,
+    );
+    return rows[0] ? Number(rows[0].calls) : 0;
+  } catch {
+    // The app role cannot read the global counter (only the reservation function
+    // changes it), so the plan shows 0; every call is still reserved atomically.
+    return 0;
+  }
 }
 
 /** The plan's cost line, from the configured prices only. Makes no call. */

@@ -8,7 +8,7 @@ import { ENV, loadAiConfig, type AiLogger } from "../ai/config";
 import type { AiLanguageModel } from "../ai/fixture-model";
 import { createAiRuntime, defaultFactories, type AiRuntime } from "../ai/runtime";
 import { adventure, attempt, completion, lesson, questVersion, skill } from "../db/schema";
-import { createTestDatabase, localContext, type TestDatabase } from "../test-support";
+import { createTestDatabase, localContext, resetAiUsage, type TestDatabase } from "../test-support";
 import { getAdventure } from "./adventures";
 import { deleteAdventure } from "./editing";
 import { generateAdventure } from "./generate-adventure";
@@ -31,7 +31,7 @@ afterAll(async () => {
 });
 beforeEach(async () => {
   await t.db.execute(sql`DELETE FROM adventure`);
-  await t.db.execute(sql`DELETE FROM ai_call_counter`);
+  await resetAiUsage(t.db);
 });
 
 const warnings: string[] = [];

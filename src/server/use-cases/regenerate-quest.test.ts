@@ -18,7 +18,13 @@ import {
   questVersion,
   skill,
 } from "../db/schema";
-import { createTestDatabase, localContext, withLearner, type TestDatabase } from "../test-support";
+import {
+  createTestDatabase,
+  localContext,
+  resetAiUsage,
+  withLearner,
+  type TestDatabase,
+} from "../test-support";
 import { getAdventure, getDashboard } from "./adventures";
 import { deleteAdventure } from "./editing";
 import { generateAdventure } from "./generate-adventure";
@@ -46,7 +52,7 @@ afterAll(async () => {
 });
 beforeEach(async () => {
   await t.db.execute(sql`DELETE FROM adventure`);
-  await t.db.execute(sql`DELETE FROM ai_call_counter`);
+  await resetAiUsage(t.db);
 });
 
 function runtimeFor(env: Record<string, string> = FIXTURE_ENV): AiRuntime {

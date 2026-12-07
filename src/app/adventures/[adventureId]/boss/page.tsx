@@ -6,6 +6,7 @@ import { connection } from "next/server";
 import { CONQUERED_XP, levelForXp } from "@/domain/progression";
 import { pageTitle } from "@/lib/app-info";
 import { getAiRuntime } from "@/server/ai/instance";
+import { FAILURE_MESSAGES } from "@/server/ai/pipeline";
 import { getUseCaseContext } from "@/server/context";
 import { getAdventure, getDashboard } from "@/server/use-cases/adventures";
 import {
@@ -126,6 +127,7 @@ async function BossQuest({ params }: { params: Props["params"] }) {
           message={boss.message}
           adventureId={adventureId}
           aiAvailable={Boolean(runtime?.model)}
+          pausedMessage={runtime?.config.settings.disabled ? FAILURE_MESSAGES.ai_paused : undefined}
         />
       </>
     );

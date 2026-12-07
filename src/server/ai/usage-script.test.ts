@@ -10,6 +10,7 @@ import {
   createTestDatabase,
   makeTempDir,
   removeDir,
+  resetAiUsage,
   type TestDatabase,
 } from "../test-support";
 
@@ -31,7 +32,7 @@ afterAll(async () => {
 });
 beforeEach(async () => {
   await t.db.execute(sql`DELETE FROM ai_usage`);
-  await t.db.execute(sql`DELETE FROM ai_call_counter`);
+  await resetAiUsage(t.db);
 });
 
 /** Runs the script in a temporary folder, so no real `.env.local` is read. */
@@ -121,6 +122,30 @@ describe("npm run ai:usage", () => {
     ]);
     expect(r.stdout).toContain(ATTEMPTED_FOOTER);
     expect(r.stdout.trimEnd().endsWith(FOOTER)).toBe(true);
+  });
+
+  it("lists each Learner's calls and estimated cost by Learner id only", async () => {
+    await t.db.execute(
+      sql`INSERT INTO skillforge.learner (id, created_at) VALUES ('learner-a', now()), ('learner-b', now())`,
+    );
+    await t.db.insert(aiUsage).values([
+      { ...row("2026-11-28T10:00:00Z", 10, 20, 0.5), learnerId: "learner-a" },
+      { ...row("2026-11-28T11:00:00Z", 10, 20, 0.25), learnerId: "learner-a" },
+      { ...row("2026-11-28T12:00:00Z", 10, 20, 0.1), learnerId: "learner-b" },
+    ]);
+    await t.db.execute(
+      sql`INSERT INTO skillforge.ai_learner_counter (day, learner_id, calls)
+        VALUES ('2026-11-28', 'learner-a', 3), ('2026-11-28', 'learner-b', 1)`,
+    );
+    const r = run(t.pg.adminUrl);
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain("Per Learner");
+    expect(columns(r.stdout, "2026-11-28 learner-a")).toEqual([
+      "2026-11-28", "learner-a", "3", "2", "$0.7500",
+    ]);
+    expect(columns(r.stdout, "2026-11-28 learner-b")).toEqual([
+      "2026-11-28", "learner-b", "1", "1", "$0.1000",
+    ]);
   });
 
   it("says when no call is recorded", () => {

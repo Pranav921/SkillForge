@@ -2,9 +2,9 @@ import { inspect } from "node:util";
 import { sql } from "drizzle-orm";
 import { generateText } from "ai";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { createTestDatabase, type TestDatabase } from "../test-support";
+import { createTestDatabase, resetAiUsage, type TestDatabase } from "../test-support";
 import { ENV, type AiLogger } from "./config";
-import { reserveAiCall, utcDay } from "./daily-cap";
+import { reserveAiCall, txRunner, utcDay, type CallLimits } from "./daily-cap";
 import { createFixtureModel, type AiLanguageModel } from "./fixture-model";
 import {
   createAiRuntime,
@@ -59,7 +59,16 @@ function spyFactories(overrides: Partial<ModelFactories> = {}) {
 }
 
 async function resetCounter() {
-  await t.db.execute(sql`DELETE FROM ai_call_counter`);
+  await resetAiUsage(t.db);
+}
+
+/** Reserves through the app-role connection, with no Learner bound (global checks only). */
+function reserveGlobal(limits: Partial<CallLimits>, now: Date) {
+  return reserveAiCall(
+    txRunner(t.appDb),
+    { globalCap: 150, learnerCap: 25, budgetUsd: 3, ...limits },
+    now,
+  );
 }
 
 describe("no fallback between providers", () => {
@@ -139,7 +148,7 @@ describe("daily call cap", () => {
     await resetCounter();
     const now = new Date("2026-03-01T12:00:00Z");
     const results = await Promise.all(
-      Array.from({ length: 12 }, () => reserveAiCall(t.db, 5, now)),
+      Array.from({ length: 12 }, () => reserveGlobal({ globalCap: 5 }, now)),
     );
     expect(results.filter((r) => r.ok)).toHaveLength(5);
   });
@@ -189,19 +198,23 @@ describe("daily call cap", () => {
     expect(runtime.fixture!.callCount).toBe(2);
   });
 
-  it("defaults to 50", async () => {
+  it("defaults to 150 for the site and 25 for each Learner", async () => {
     await resetCounter();
     const runtime = createAiRuntime({
       db: t.db,
       env: FIXTURE_ENV,
       logger: capture().logger,
     });
-    expect(runtime.config.settings.dailyCap).toBe(50);
+    expect(runtime.config.settings.dailyCap).toBe(150);
+    expect(runtime.config.settings.dailyCapPerLearner).toBe(25);
   });
 
   it("refuses every call when the cap is 0", async () => {
     await resetCounter();
-    expect(await reserveAiCall(t.db, 0, new Date())).toEqual({ ok: false });
+    expect(await reserveGlobal({ globalCap: 0 }, new Date())).toEqual({
+      ok: false,
+      reason: "global_cap",
+    });
   });
 
   it("resets at UTC midnight (injected clock)", async () => {

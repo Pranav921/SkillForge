@@ -13,7 +13,8 @@ import {
   type AiLogger,
   type PublicAiStatus,
 } from "./config";
-import { reserveAiCall } from "./daily-cap";
+import { reserveAiCall, txRunner, type CallLimits, type RunInTx } from "./daily-cap";
+import { acquireContentLease, acquireSlot, type Lease } from "./leases";
 import {
   createFixtureModel,
   type AiLanguageModel,
@@ -21,17 +22,44 @@ import {
 } from "./fixture-model";
 import { usageRecorder, type UsageRecorder } from "./usage";
 
-/** Thrown before any provider call when today's budget is used up. Nothing is sent. */
-export class DailyCapReachedError extends Error {
-  readonly code = "daily_cap_reached";
+/** Why a provider call was refused before it was sent. The messages are fixed. */
+export type AiLimitCode = "daily_cap_reached" | "learner_cap_reached" | "ai_paused";
+
+/**
+ * Marks a limit error. A registered symbol, not `instanceof`, so it is still
+ * recognised if a bundler loads this module twice.
+ */
+const LIMIT_BRAND = Symbol.for("skillforge.aiLimitError");
+const LIMIT_CODES: readonly string[] = ["daily_cap_reached", "learner_cap_reached", "ai_paused"];
+
+/** Thrown before any provider call when a limit stops it. Nothing is sent. */
+export class AiLimitError extends Error {
+  readonly [LIMIT_BRAND] = true;
+  constructor(readonly code: AiLimitCode) {
+    super(code === "daily_cap_reached" ? "daily cap reached" : code.replaceAll("_", " "));
+    this.name = "AiLimitError";
+  }
+}
+
+/** The site's daily call cap or estimated-spend budget is used up. */
+export class DailyCapReachedError extends AiLimitError {
   constructor() {
-    super("daily cap reached");
+    super("daily_cap_reached");
     this.name = "DailyCapReachedError";
   }
 }
 
-export function isDailyCapReached(e: unknown): e is DailyCapReachedError {
-  return e instanceof DailyCapReachedError;
+export function isAiLimit(e: unknown): e is AiLimitError {
+  return (
+    typeof e === "object" &&
+    e !== null &&
+    (e as Record<symbol, unknown>)[LIMIT_BRAND] === true &&
+    LIMIT_CODES.includes((e as { code?: string }).code ?? "")
+  );
+}
+
+export function isDailyCapReached(e: unknown): e is AiLimitError {
+  return isAiLimit(e) && e.code === "daily_cap_reached";
 }
 
 /**
@@ -134,15 +162,27 @@ export function sanitizeError(e: unknown, secrets: readonly string[]): unknown {
 function guardModel(
   base: AiLanguageModel,
   options: {
-    db: AppDb;
-    cap: number;
+    run: RunInTx;
+    limits: CallLimits;
     now: () => Date;
     secrets: readonly string[];
   },
 ): AiLanguageModel {
   const reserve = async () => {
-    const result = await reserveAiCall(options.db, options.cap, options.now());
-    if (!result.ok) throw new DailyCapReachedError();
+    const result = await reserveAiCall(options.run, options.limits, options.now());
+    if (result.ok) return;
+    switch (result.reason) {
+      case "paused":
+        throw new AiLimitError("ai_paused");
+      case "learner_cap":
+        throw new AiLimitError("learner_cap_reached");
+      case "global_cap":
+      case "budget":
+        throw new DailyCapReachedError();
+      default:
+        // No such Learner: refuse without saying why.
+        throw new Error("AI is unavailable");
+    }
   };
   return {
     specificationVersion: "v4",
@@ -180,6 +220,17 @@ export interface AiRuntime {
   readonly fixture: FixtureModel | null;
   /** Records the tokens of a call that returned a response. It never throws. */
   readonly recordUsage: UsageRecorder;
+  /** True when calls are reserved against one Learner's quota (see `forLearner`). */
+  readonly bound: boolean;
+  /**
+   * The same runtime with every reservation, usage row, slot and lease bound to
+   * this Learner. Use cases call it with the server-resolved Learner id.
+   */
+  forLearner(learnerId: string): AiRuntime;
+  /** A concurrency slot for one generation, or null when busy. Release it in `finally`. */
+  acquireSlot(): Promise<Lease | null>;
+  /** The lease on one piece of content (`skill:<id>`), or null while another holds it. */
+  acquireContentLease(key: string): Promise<Lease | null>;
 }
 
 export interface RuntimeOptions {
@@ -205,66 +256,70 @@ export function createAiRuntime(options: RuntimeOptions): AiRuntime {
   const secrets = configSecrets(config);
   const warn = (m: string) => base.warn(redactSecrets(m, secrets));
   const now = options.now ?? (() => new Date());
-  const recordUsage = usageRecorder({ db: options.db, config, now, warn });
-  const unavailable = (): AiRuntime => ({
-    config,
-    status: publicAiStatus(config),
-    model: null,
-    fixture: null,
-    recordUsage,
-  });
-  if (!config.available) return unavailable();
+  const { settings } = config;
+  const limits: CallLimits = {
+    globalCap: settings.dailyCap,
+    learnerCap: settings.dailyCapPerLearner,
+    budgetUsd: settings.dailyBudgetUsd,
+  };
 
+  // The provider is created once; each Learner-bound view wraps the same one.
   const factories = options.factories ?? defaultFactories;
   const apiKey = configApiKey(config);
-  const model = config.model ?? "";
+  const modelId = config.model ?? "";
   let fixture: FixtureModel | null = null;
-  let raw: AiLanguageModel;
-  try {
-    switch (config.provider) {
-      case "fixture":
-        fixture = factories.fixture();
-        raw = fixture;
-        break;
-      case "gemini":
-        raw = factories.gemini({ apiKey: apiKey ?? "", model });
-        break;
-      case "anthropic":
-        raw = factories.anthropic({ apiKey: apiKey ?? "", model });
-        break;
-      default:
-        return unavailable();
+  let raw: AiLanguageModel | null = null;
+  let status: PublicAiStatus = publicAiStatus(config);
+  if (config.available) {
+    try {
+      switch (config.provider) {
+        case "fixture":
+          fixture = factories.fixture();
+          raw = fixture;
+          break;
+        case "gemini":
+          raw = factories.gemini({ apiKey: apiKey ?? "", model: modelId });
+          break;
+        case "anthropic":
+          raw = factories.anthropic({ apiKey: apiKey ?? "", model: modelId });
+          break;
+        default:
+          raw = null;
+      }
+    } catch (e) {
+      const cleaned = sanitizeError(e, secrets);
+      warn(
+        `AI is unavailable: could not create the ${config.provider} provider (${
+          cleaned instanceof Error ? cleaned.message : "unknown error"
+        }).`,
+      );
+      raw = null;
+      fixture = null;
+      status = { available: false, provider: config.provider, message: "AI is unavailable." };
     }
-  } catch (e) {
-    const cleaned = sanitizeError(e, secrets);
-    warn(
-      `AI is unavailable: could not create the ${config.provider} provider (${
-        cleaned instanceof Error ? cleaned.message : "unknown error"
-      }).`,
-    );
-    return {
-      config,
-      status: {
-        available: false,
-        provider: config.provider,
-        message: "AI is unavailable.",
-      },
-      model: null,
-      fixture: null,
-      recordUsage,
-    };
   }
 
-  return {
-    config,
-    status: publicAiStatus(config),
-    model: guardModel(raw, {
-      db: options.db,
-      cap: config.settings.dailyCap,
-      now,
-      secrets,
-    }),
-    fixture,
-    recordUsage,
+  const build = (learnerId?: string): AiRuntime => {
+    const run = txRunner(options.db, learnerId);
+    const bound = learnerId !== undefined;
+    return {
+      config,
+      status,
+      model: raw
+        ? guardModel(raw, { run, limits, now, secrets })
+        : null,
+      fixture,
+      recordUsage: usageRecorder({ run, config, now, warn }),
+      bound,
+      forLearner: (id) => build(id),
+      acquireSlot: () =>
+        acquireSlot(run, {
+          perLearner: settings.maxConcurrentPerLearner,
+          total: settings.maxConcurrent,
+          timeoutMs: settings.timeoutMs,
+        }),
+      acquireContentLease: (key) => acquireContentLease(run, key, settings.timeoutMs),
+    };
   };
+  return build();
 }

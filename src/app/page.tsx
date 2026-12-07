@@ -6,6 +6,7 @@ import { connection } from "next/server";
 import { progressText } from "@/domain/progress-text";
 import { APP_NAME, pageTitle } from "@/lib/app-info";
 import { getAiRuntime } from "@/server/ai/instance";
+import { FAILURE_MESSAGES } from "@/server/ai/pipeline";
 import { getUseCaseContext } from "@/server/context";
 import { getDashboard, type DashboardNextStep } from "@/server/use-cases/adventures";
 import {
@@ -58,7 +59,9 @@ async function AdventuresDashboard() {
   ]);
   if (!dashboard.ok) throw new Error(dashboard.error.message);
   if (!trees.ok) throw new Error(trees.error.message);
-  const aiAvailable = (await getAiRuntime()).status.available;
+  const aiRuntime = await getAiRuntime();
+  const aiAvailable = aiRuntime.status.available;
+  const pausedMessage = aiRuntime.config.settings.disabled ? FAILURE_MESSAGES.ai_paused : undefined;
   const firstVisit = dashboard.value.adventures.length === 0;
 
   const goalSection = (
@@ -69,6 +72,7 @@ async function AdventuresDashboard() {
       <h2 id="goal-heading">Build an Adventure from a Goal</h2>
       <GoalForm
         aiAvailable={aiAvailable}
+        pausedMessage={pausedMessage}
         adventures={dashboard.value.adventures.map(({ id, name }) => ({ id, name }))}
       />
     </section>

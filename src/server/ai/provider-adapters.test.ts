@@ -1,11 +1,11 @@
 import { inspect } from "node:util";
 import { createAnthropic } from "@ai-sdk/anthropic";
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
-import { eq, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeBossContent, makeOutline, makeSkillContent } from "@/domain/content/fixtures";
 import { aiCallCounter, learner, skill } from "../db/schema";
-import { createTestDatabase, withLearner, type TestDatabase } from "../test-support";
+import { createTestDatabase, resetAiUsage, withLearner, type TestDatabase } from "../test-support";
 import { generateBossContent, generateSkillContent } from "../use-cases/content-generation";
 import { generateAdventure } from "../use-cases/generate-adventure";
 import type { UseCaseContext } from "../use-cases/result";
@@ -142,7 +142,7 @@ afterAll(async () => {
   await t.cleanup();
 });
 beforeEach(async () => {
-  await t.db.execute(sql`DELETE FROM ai_call_counter`);
+  await resetAiUsage(t.db);
   // The Anthropic adapter reads this from the shell; the default host is tested.
   vi.stubEnv("ANTHROPIC_BASE_URL", undefined);
 });

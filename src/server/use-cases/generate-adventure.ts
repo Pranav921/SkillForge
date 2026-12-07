@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import type { BatchItem } from "drizzle-orm/batch";
 import { z } from "zod";
 import {
   adventureNameForGoal,
@@ -53,8 +52,16 @@ async function saveOutline(
   const skillIds = new Map(outline.skills.map((s) => [s.id, randomUUID()]));
   const boss = outline.bossQuests[0];
 
-  const statements: BatchItem<"sqlite">[] = [
-    ctx.db.insert(adventure).values({
+  const prereqs = outline.skills.flatMap((s) =>
+    s.prerequisites.map((p) => ({
+      skillId: skillIds.get(s.id)!,
+      prerequisiteSkillId: skillIds.get(p)!,
+    })),
+  );
+
+  // One transaction: the whole Adventure lands or none of it does.
+  await ctx.tx(async (tx) => {
+    await tx.insert(adventure).values({
       id: adventureId,
       learnerId: ctx.learner.id,
       // The name fits the editing limit; the Goal is kept whole.
@@ -65,8 +72,8 @@ async function saveOutline(
       source: "generated",
       createdAt: now,
       lastPlayedAt: now,
-    }),
-    ctx.db.insert(skill).values(
+    });
+    await tx.insert(skill).values(
       outline.skills.map((s, position) => ({
         id: skillIds.get(s.id)!,
         adventureId,
@@ -78,28 +85,16 @@ async function saveOutline(
         questType: s.questType as "knowledge" | "practical",
         contentState: "not_generated" as const,
       })),
-    ),
-  ];
-
-  const prereqs = outline.skills.flatMap((s) =>
-    s.prerequisites.map((p) => ({
-      skillId: skillIds.get(s.id)!,
-      prerequisiteSkillId: skillIds.get(p)!,
-    })),
-  );
-  if (prereqs.length > 0) statements.push(ctx.db.insert(prerequisite).values(prereqs));
-
-  // The capstone task and the questions are generated later, with the Boss Quest.
-  statements.push(
-    ctx.db.insert(bossQuest).values({
+    );
+    if (prereqs.length > 0) await tx.insert(prerequisite).values(prereqs);
+    // The capstone task and the questions are generated later, with the Boss Quest.
+    await tx.insert(bossQuest).values({
       adventureId,
       name: boss.name,
       description: boss.description,
       capstoneTask: "",
-    }),
-  );
-
-  await ctx.db.batch(statements as [BatchItem<"sqlite">, ...BatchItem<"sqlite">[]]);
+    });
+  });
   return adventureId;
 }
 

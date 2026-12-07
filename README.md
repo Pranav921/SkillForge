@@ -39,7 +39,7 @@ flowchart TD
   P --> U
   A --> U["Use cases<br/>src/server/use-cases<br/>(local Learner, ownership, validation, db.batch)"]
   U --> D["Pure domain rules<br/>src/domain<br/>(progression, next step, grading,<br/>graph layout, content validation)"]
-  U --> DB[("SQLite via Drizzle<br/>src/server/db")]
+  U --> DB[("PostgreSQL via Drizzle<br/>src/server/db")]
   U --> AI["AI pipeline<br/>src/server/ai<br/>(config, prompts, structured output,<br/>validation, one repair, daily cap, usage)"]
   AI --> PR{{"Provider: Claude, Gemini,<br/>fixture (tests) or none"}}
   AI --> D
@@ -61,6 +61,22 @@ cd SkillForge
 npm ci            # installs exactly the locked dependencies (about 2 minutes)
 ```
 
+**Database (PostgreSQL 17 in Docker; needed for every way of running the app):**
+
+```powershell
+npm run db:up                 # starts the local database from compose.yaml
+if (-not (Test-Path .env.local)) { Copy-Item .env.example .env.local }   # keeps an existing .env.local
+# If .env.local already existed, add these three lines to it instead.
+# In .env.local set (local-only values for the Docker database):
+#   SKILLFORGE_DATABASE_ADMIN_URL=postgres://postgres:postgres@127.0.0.1:54329/postgres
+#   SKILLFORGE_APP_DB_PASSWORD=skillforge-app-local-test-only
+#   SKILLFORGE_DATABASE_URL=postgres://skillforge_app:skillforge-app-local-test-only@127.0.0.1:54329/postgres
+npm run db:migrate            # applies src/server/db/pg-migrations/ (never run by the app)
+npm run db:setup-app-role     # lets the least-privileged skillforge_app role log in
+```
+
+The app connects only as `skillforge_app`; the admin URL is for those two commands only. `skillforge-app-local-test-only` is the local-only password the tests also give that role (a role's password is cluster-wide), so running tests never breaks a running dev server. A hosted database uses its own password.
+
 **Production (recommended for using the app):**
 
 ```powershell
@@ -74,7 +90,7 @@ npm start         # then open http://127.0.0.1:3000
 npm run dev       # http://127.0.0.1:3000; each page compiles on its first visit (up to ~30 s)
 ```
 
-- The database is created and migrated automatically at `data/skillforge.db` (git-ignored).
+- The app never migrates the database: run `npm run db:migrate` after pulling a version with new migrations.
 - Without AI, the Goal form explains that AI is off; the three Starter Trees work fully.
 - The app listens on 127.0.0.1 only, so only this computer can reach it. Stop it with Ctrl+C.
 - macOS and Linux use the same npm commands.
@@ -93,12 +109,15 @@ npx next start --hostname 0.0.0.0     # then open http://<this computer's IP>:30
 
 ### A separate database for trying things
 
-To try the app without touching your own progress, point it at another database for this terminal session:
+To try the app without touching your own progress, create another database, migrate it, and point the app at it for this terminal session:
 
 ```powershell
-$env:SKILLFORGE_DATABASE_URL = "file:./data/demo.db"
+docker compose exec postgres createdb -U postgres demo
+$env:SKILLFORGE_DATABASE_ADMIN_URL = "postgres://postgres:postgres@127.0.0.1:54329/demo"
+npm run db:migrate
+$env:SKILLFORGE_DATABASE_URL = "postgres://skillforge_app:skillforge-app-local-test-only@127.0.0.1:54329/demo"
 npm start
-Remove-Item Env:SKILLFORGE_DATABASE_URL   # back to data/skillforge.db
+Remove-Item Env:SKILLFORGE_DATABASE_URL, Env:SKILLFORGE_DATABASE_ADMIN_URL   # back to .env.local
 ```
 
 ## AI configuration (optional, paid)
@@ -140,7 +159,7 @@ All settings are server-side environment variables, and none is needed to run th
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `SKILLFORGE_DATABASE_URL` | `file:./data/skillforge.db` | Database location. Only `file:` URLs work. |
+| `SKILLFORGE_DATABASE_URL` | unset (required) | PostgreSQL connection of the least-privileged `skillforge_app` role. The only database setting the app reads. |
 | `SKILLFORGE_DATABASE_ADMIN_URL` | unset | PostgreSQL owner/admin URL, used only by `npm run db:migrate` and `npm run db:setup-app-role`; never by the app. Local example: `postgres://postgres:postgres@127.0.0.1:54329/postgres` (the `compose.yaml` database; these credentials are local-only). |
 | `SKILLFORGE_APP_DB_PASSWORD` | unset | Password `npm run db:setup-app-role` gives the least-privileged `skillforge_app` login. Read only by that command; choose any local value, for example `local-dev-only`. |
 | `SKILLFORGE_TEST_DATABASE_ADMIN_URL` | `postgres://postgres:postgres@127.0.0.1:54329/postgres` | PostgreSQL admin URL the tests use to create a fresh database per test. Start the database with `npm run db:up` first. |
@@ -174,10 +193,18 @@ There is no fallback between providers. The `fixture` provider is test-only, and
 
 ## Back up your progress
 
-Your progress is the single file `data/skillforge.db`.
-- **Back up:** stop the app, then `Copy-Item data\skillforge.db "data\skillforge-backup-$(Get-Date -Format yyyyMMdd).db"`. Do this before pulling a new version, because new versions migrate the database automatically.
-- **Restore:** stop the app, then copy the backup over `data\skillforge.db`.
-- `git clean -x` deletes the git-ignored `data/` folder; don't run it without a backup.
+Your progress lives in the PostgreSQL database (the Docker volume of `compose.yaml` locally).
+- **Back up** (works in Windows PowerShell and PowerShell 7; the dump is written inside the container, never redirected through the shell). Do this before pulling a new version, then run `npm run db:migrate`:
+  ```powershell
+  docker compose exec -T postgres pg_dump -U postgres -Fc -f /tmp/skillforge.dump postgres
+  docker compose cp postgres:/tmp/skillforge.dump ./skillforge-backup.dump
+  ```
+- **Restore:**
+  ```powershell
+  docker compose cp ./skillforge-backup.dump postgres:/tmp/skillforge.dump
+  docker compose exec -T postgres pg_restore -U postgres --clean --if-exists -d postgres /tmp/skillforge.dump
+  ```
+- `npm run db:down` keeps the volume; `docker compose down -v` deletes it, so back up first.
 
 ## Testing
 
@@ -189,7 +216,7 @@ npx playwright install chromium   # once per machine, before the first browser t
 npm run test:e2e                  # 162 Playwright browser tests, about 30–40 minutes
 ```
 
-- `npm test` also runs PostgreSQL tests against a local PostgreSQL 17 in Docker. Start it with `npm run db:up` (stop it with `npm run db:down`; the data volume stays). If it isn't running, the test run fails and says so. `npm run db:migrate` applies the PostgreSQL migrations in `src/server/db/pg-migrations/`. The app itself still runs on SQLite.
+- `npm test` also runs PostgreSQL tests against a local PostgreSQL 17 in Docker. Start it with `npm run db:up` (stop it with `npm run db:down`; the data volume stays). If it isn't running, the test run fails and says so. The browser servers use their own databases, `skillforge_e2e` and `skillforge_e2e_ai`, which `e2e/reset-db.mjs` drops, recreates and migrates before each server starts. `npm run ai:usage` reads the usage tables with `SKILLFORGE_DATABASE_ADMIN_URL` (the app role cannot read them).
 - The browser suite starts its own two development servers (AI off on port 3100, the test-only `fixture` provider on port 3101), each with its own database. Close other apps using those ports first.
 - It includes axe accessibility scans, keyboard-only and reduced-motion checks, and several screen sizes and zoom levels.
 - No test uses the network, an API key or your database.
@@ -205,7 +232,7 @@ npm run test:e2e                  # 162 Playwright browser tests, about 30–40 
 | "The AI account has a billing problem" | Check credits or the spending limit in your provider's console. |
 | Browser tests fail with "Executable doesn't exist" | Run `npx playwright install chromium` once. |
 | Browser tests fail because a port is busy | Stop whatever uses ports 3100 and 3101 (including a running `npm run dev` on those ports). |
-| You want a fresh start | Stop the app and rename or delete `data/skillforge.db` (back it up first). |
+| You want a fresh start | Stop the app, back up, then `npm run db:down`, `docker compose down -v`, `npm run db:up`, `npm run db:migrate`, `npm run db:setup-app-role`. |
 
 ## License
 

@@ -5,7 +5,7 @@ import { eq, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeBossContent, makeOutline, makeSkillContent } from "@/domain/content/fixtures";
 import { aiCallCounter, learner, skill } from "../db/schema";
-import { createTestDatabase, type TestDatabase } from "../test-support";
+import { createTestDatabase, withLearner, type TestDatabase } from "../test-support";
 import { generateBossContent, generateSkillContent } from "../use-cases/content-generation";
 import { generateAdventure } from "../use-cases/generate-adventure";
 import type { UseCaseContext } from "../use-cases/result";
@@ -136,13 +136,13 @@ beforeAll(async () => {
   t = await createTestDatabase();
   const createdAt = new Date();
   await t.db.insert(learner).values({ id: LEARNER_ID, createdAt });
-  ctx = { db: t.db, learner: { id: LEARNER_ID, createdAt } };
+  ctx = withLearner(t.db, { id: LEARNER_ID, createdAt });
 });
 afterAll(async () => {
   await t.cleanup();
 });
 beforeEach(async () => {
-  await t.db.run(sql`DELETE FROM ai_call_counter`);
+  await t.db.execute(sql`DELETE FROM ai_call_counter`);
   // The Anthropic adapter reads this from the shell; the default host is tested.
   vi.stubEnv("ANTHROPIC_BASE_URL", undefined);
 });

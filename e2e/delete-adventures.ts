@@ -1,4 +1,4 @@
-import { createClient } from "@libsql/client";
+import { createClient } from "./db";
 
 /** Removes one Adventure, and with it its Skills and Completions. */
 export async function deleteAdventure(adventureId: string) {

@@ -46,7 +46,9 @@ async function findNextSkill(
     conquered: tree.value.adventure.conquered,
   });
   if (step.kind !== "skill" || step.skillId === skillId) return null;
-  const [next] = await ctx.db.select().from(skill).where(eq(skill.id, step.skillId));
+  const [next] = await ctx.tx((tx) =>
+    tx.select().from(skill).where(eq(skill.id, step.skillId)),
+  );
   if (!next || next.adventureId !== adventureId) return null;
   if (next.contentState === "generated" || (await skillHasContent(ctx, next.id))) return null;
   return next;

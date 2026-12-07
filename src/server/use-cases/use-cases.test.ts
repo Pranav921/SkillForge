@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadStarterTreeById } from "../starter-trees";
 import { adventure, bossPartCompletion, completion, learner, skill } from "../db/schema";
-import { createTestDatabase, localContext, type TestDatabase } from "../test-support";
+import { createTestDatabase, localContext, withLearner, type TestDatabase } from "../test-support";
 import { getAdventure, getDashboard, type AdventureView } from "./adventures";
 import type { UseCaseContext } from "./result";
 import { listStarterTrees, startAdventure } from "./starter-trees";
@@ -31,7 +31,7 @@ beforeAll(async () => {
     createdAt: now,
     lastPlayedAt: now,
   });
-  other = { db: t.db, learner: { id: "learner-2", createdAt: now } };
+  other = withLearner(t.db, { id: "learner-2", createdAt: now });
 });
 afterAll(async () => {
   await t.cleanup();
@@ -104,7 +104,7 @@ describe("listStarterTrees", () => {
       });
 
       // Another Learner's Adventures don't count.
-      const stranger = { db: fresh.db, learner: { id: "learner-2", createdAt: new Date() } };
+      const stranger = withLearner(fresh.db, { id: "learner-2", createdAt: new Date() });
       expect((await python(stranger)).existingAdventure).toBeNull();
     } finally {
       await fresh.cleanup();

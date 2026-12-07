@@ -9,7 +9,7 @@ import {
   learner,
   questVersion,
 } from "../db/schema";
-import { createTestDatabase, localContext, type TestDatabase } from "../test-support";
+import { createTestDatabase, localContext, withLearner, type TestDatabase } from "../test-support";
 import { getAdventure, type AdventureView } from "./adventures";
 import {
   getAttemptHistory,
@@ -30,7 +30,7 @@ beforeAll(async () => {
   ctx = { ...(await localContext(t.db)), random: seededRandom(7) };
   const now = new Date();
   await t.db.insert(learner).values({ id: "learner-2", createdAt: now });
-  other = { db: t.db, learner: { id: "learner-2", createdAt: now } };
+  other = withLearner(t.db, { id: "learner-2", createdAt: now });
 });
 afterAll(async () => {
   await t.cleanup();
@@ -193,8 +193,7 @@ describe("submitAttempt", () => {
     const now = new Date();
     await t.db.insert(learner).values({ id: "learner-3", createdAt: now });
     const fresh: UseCaseContext = {
-      db: t.db,
-      learner: { id: "learner-3", createdAt: now },
+      ...withLearner(t.db, { id: "learner-3", createdAt: now }),
       random: seededRandom(3),
     };
     const v = await start(fresh);

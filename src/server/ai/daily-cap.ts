@@ -21,10 +21,11 @@ export async function reserveAiCall(
   now: Date,
 ): Promise<CapResult> {
   if (!(cap >= 1)) return { ok: false };
-  const rows = await db.all<{ calls: number }>(sql`
-    INSERT INTO ai_call_counter (day, calls) VALUES (${utcDay(now)}, 1)
-    ON CONFLICT (day) DO UPDATE SET calls = calls + 1 WHERE calls < ${cap}
-    RETURNING calls
+  // Global accounting: no Learner content, so no Learner binding is needed.
+  const rows = await db.execute<{ calls: number }>(sql`
+    INSERT INTO skillforge.ai_call_counter AS c (day, calls) VALUES (${utcDay(now)}, 1)
+    ON CONFLICT (day) DO UPDATE SET calls = c.calls + 1 WHERE c.calls < ${cap}
+    RETURNING c.calls AS calls
   `);
   const row = rows[0];
   return row ? { ok: true, count: Number(row.calls) } : { ok: false };

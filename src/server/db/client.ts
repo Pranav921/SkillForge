@@ -1,74 +1,75 @@
-import { mkdirSync } from "node:fs";
-import path from "node:path";
-import { createClient, type Client } from "@libsql/client";
-import { drizzle, type LibSQLDatabase } from "drizzle-orm/libsql";
-import { runMigrations } from "./migrate";
+import { sql } from "drizzle-orm";
+import { drizzle, type PostgresJsDatabase } from "drizzle-orm/postgres-js";
+import postgres, { type Sql } from "postgres";
 import * as schema from "./schema";
 
-export type AppDb = LibSQLDatabase<typeof schema>;
+export type AppDb = PostgresJsDatabase<typeof schema>;
+
+/** The transaction every Learner query runs in. */
+export type Tx = Parameters<Parameters<AppDb["transaction"]>[0]>[0];
 
 export interface Database {
   db: AppDb;
-  /** The raw libSQL client, for migrations and schema checks. */
-  client: Client;
-  close(): void;
+  /** The postgres.js pool behind `db`. */
+  client: Sql;
+  close(): Promise<void>;
 }
 
-/** Local file, excluded from git (`*.db`). Override with SKILLFORGE_DATABASE_URL. */
-export const DEFAULT_DATABASE_URL = "file:./data/skillforge.db";
+/** The only message shown when the database is not configured. */
+export const DATABASE_NOT_CONFIGURED = "SKILLFORGE_DATABASE_URL is not set.";
 
+/** The app's connection URL: the `skillforge_app` role. Never the admin URL. */
 export function databaseUrl(): string {
-  return process.env.SKILLFORGE_DATABASE_URL || DEFAULT_DATABASE_URL;
+  const url = process.env.SKILLFORGE_DATABASE_URL;
+  if (!url) throw new Error(DATABASE_NOT_CONFIGURED);
+  return url;
 }
 
 /**
- * Opens a local libSQL file database, enforces foreign keys and applies any
- * pending migrations. Only `file:` URLs are accepted (no hosted database yet).
- *
- * The client uses a single connection (`concurrency: 1`), so the foreign-key
- * pragma set here covers every statement. Multi-statement writes use
- * `db.batch`, which runs on that connection without opening another.
+ * Opens a pool. postgres.js connects on first use, so nothing is contacted and
+ * nothing is migrated here. `prepare: false` keeps it working behind a
+ * transaction-mode pooler; the pool is small and idle connections close soon.
+ * Errors are not given the URL: callers must not log the options.
  */
-export async function openDatabase(
-  url: string = databaseUrl(),
-  options: { migrationsDir?: string } = {},
-): Promise<Database> {
-  if (!url.startsWith("file:")) {
-    throw new Error("Only file: database URLs are supported.");
-  }
-  const filePath = url.slice("file:".length).split("?")[0];
-  if (filePath && filePath !== ":memory:" && !filePath.startsWith("//")) {
-    mkdirSync(path.dirname(path.resolve(filePath)), { recursive: true });
-  }
-
-  const client = createClient({ url, concurrency: 1 });
-  try {
-    await client.execute("PRAGMA foreign_keys = ON");
-    const fk = await client.execute("PRAGMA foreign_keys");
-    if (Number(fk.rows[0]?.foreign_keys) !== 1) {
-      throw new Error("Could not enable foreign key enforcement.");
-    }
-    await runMigrations(client, options.migrationsDir);
-  } catch (e) {
-    client.close();
-    throw e;
-  }
+export function openDatabase(
+  url: string,
+  options: { max?: number; idleTimeout?: number } = {},
+): Database {
+  const client = postgres(url, {
+    max: options.max ?? 5,
+    idle_timeout: options.idleTimeout ?? 20,
+    connect_timeout: 10,
+    prepare: false,
+    onnotice: () => undefined,
+  });
   return {
     db: drizzle(client, { schema }),
     client,
-    close: () => client.close(),
+    close: () => client.end({ timeout: 5 }),
   };
 }
 
-const globalForDb = globalThis as unknown as {
-  skillforgeDatabase?: Promise<Database>;
-};
+const globalForDb = globalThis as unknown as { skillforgeDatabase?: Database };
 
-/** The app's shared database, created and migrated on first use. */
-export function getDatabase(): Promise<Database> {
-  globalForDb.skillforgeDatabase ??= openDatabase().catch((e) => {
-    globalForDb.skillforgeDatabase = undefined;
-    throw e;
-  });
+/** The app's shared pool, created lazily once per server instance. */
+export function getDatabase(): Database {
+  globalForDb.skillforgeDatabase ??= openDatabase(databaseUrl());
   return globalForDb.skillforgeDatabase;
+}
+
+/**
+ * Runs `fn` in a short transaction that first binds the Learner for row-level
+ * security. The binding is transaction-local (`set_config(..., true)`), so it
+ * never reaches the next user of a pooled connection. Keep the callback to
+ * database work only: never call an AI provider inside it.
+ */
+export function inLearnerTransaction<T>(
+  db: AppDb,
+  learnerId: string,
+  fn: (tx: Tx) => Promise<T>,
+): Promise<T> {
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`SELECT set_config('skillforge.learner_id', ${learnerId}, true)`);
+    return fn(tx);
+  });
 }

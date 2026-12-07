@@ -26,8 +26,8 @@ afterAll(async () => {
   await t.cleanup();
 });
 beforeEach(async () => {
-  await t.db.run(sql`DELETE FROM ai_usage`);
-  await t.db.run(sql`DELETE FROM ai_call_counter`);
+  await t.db.execute(sql`DELETE FROM ai_usage`);
+  await t.db.execute(sql`DELETE FROM ai_call_counter`);
 });
 
 /** A runtime whose fixture model's results can be changed before they return. */
@@ -38,7 +38,8 @@ function setup(
   const logs: string[] = [];
   const logger: AiLogger = { warn: (m) => logs.push(m) };
   const runtime = createAiRuntime({
-    db: t.db,
+    // The app-role connection: the runtime never uses the owner.
+    db: t.appDb,
     env: { ...FIXTURE_ENV, ...env },
     logger,
     now: () => NOW,
@@ -97,6 +98,8 @@ describe("recording AI usage", () => {
         inputTokens: 1000,
         outputTokens: 2000,
         estimatedCostUsd: expect.closeTo(0.033, 10),
+        // The PostgreSQL schema's optional attribution; usage rows stay unattributed.
+        learnerId: null,
       },
     ]);
     expect(logs).toEqual([]);
@@ -187,18 +190,20 @@ describe("recording AI usage", () => {
     controller.abort();
     expect(await pending).toMatchObject({ status: "failure", failureType: "cancelled" });
     expect(await rows()).toEqual([]);
-    const counted = await t.client.execute("SELECT SUM(calls) AS n FROM ai_call_counter");
-    expect(Number(counted.rows[0].n)).toBe(1);
+    const counted = await t.db.execute(sql`SELECT SUM(calls) AS n FROM ai_call_counter`);
+    expect(Number(counted[0].n)).toBe(1);
   });
 
   it("never changes the result when the row cannot be written", async () => {
     const working = setup(PRICES);
     const expected = await generateContent(working.runtime, outline, { logger: working.logger });
-    await t.db.run(sql`DELETE FROM ai_usage`);
+    await t.db.execute(sql`DELETE FROM ai_usage`);
 
-    await t.client.execute(
-      "CREATE TRIGGER ai_usage_refused BEFORE INSERT ON ai_usage BEGIN SELECT RAISE(ABORT, 'private detail'); END",
-    );
+    // PostgreSQL equivalent of the SQLite trigger that aborted every insert.
+    await t.db.execute(sql`CREATE FUNCTION skillforge.ai_usage_refuse() RETURNS trigger
+      LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'private detail'; END $$`);
+    await t.db.execute(sql`CREATE TRIGGER ai_usage_refused BEFORE INSERT ON skillforge.ai_usage
+      FOR EACH ROW EXECUTE FUNCTION skillforge.ai_usage_refuse()`);
     try {
       const { runtime, logs, logger } = setup(PRICES);
       const outcome = await generateContent(runtime, outline, { logger });
@@ -208,7 +213,8 @@ describe("recording AI usage", () => {
       expect(await rows()).toEqual([]);
       expect((await create(runtime, "valid-tree")).status).toBe("created");
     } finally {
-      await t.client.execute("DROP TRIGGER ai_usage_refused");
+      await t.db.execute(sql`DROP TRIGGER ai_usage_refused ON skillforge.ai_usage`);
+      await t.db.execute(sql`DROP FUNCTION skillforge.ai_usage_refuse()`);
     }
   });
 
@@ -224,9 +230,9 @@ describe("recording AI usage", () => {
       { runtime, logger: { warn: () => undefined } },
     );
     expect(result.ok && result.value.status).toBe("created");
-    const stored = await t.client.execute("SELECT * FROM ai_usage");
-    expect(stored.rows).toHaveLength(2);
-    const everything = JSON.stringify(stored.rows);
+    const stored = await t.db.execute(sql`SELECT * FROM ai_usage`);
+    expect(stored).toHaveLength(2);
+    const everything = JSON.stringify(stored);
     expect(everything).not.toContain("zebra");
     expect(everything).not.toContain(ctx.learner.id);
   });

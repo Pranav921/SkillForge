@@ -1,4 +1,4 @@
-import { createClient } from "@libsql/client";
+import { createClient } from "../db";
 import { expect, test } from "@playwright/test";
 
 // This project's server uses the test-only `fixture` AI provider (see

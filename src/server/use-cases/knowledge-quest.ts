@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { and, desc, eq, inArray } from "drizzle-orm";
-import type { BatchItem } from "drizzle-orm/batch";
 import { z } from "zod";
 import { knowledgeQuestSchema, type Question } from "@/domain/content/schemas";
 import {
@@ -19,7 +18,7 @@ import {
   type SkillState,
 } from "@/domain/progression";
 import type { FailureType } from "../ai/pipeline";
-import type { AppDb } from "../db/client";
+import type { Tx } from "../db/client";
 import {
   DELETED,
   generateSkillContent,
@@ -62,26 +61,28 @@ export async function loadOwnedSkill(
   skillId: string,
   adventureId?: string,
 ): Promise<OwnedSkill | null> {
-  const [found] = await ctx.db
-    .select({ skill })
-    .from(skill)
-    .innerJoin(adventure, eq(skill.adventureId, adventure.id))
-    .where(
-      and(
-        eq(skill.id, skillId),
-        eq(adventure.learnerId, ctx.learner.id),
-        adventureId === undefined ? undefined : eq(skill.adventureId, adventureId),
-      ),
-    );
-  if (!found) return null;
-  const data = (await loadProgressData(ctx.db, [found.skill.adventureId])).get(
-    found.skill.adventureId,
-  )!;
-  const state = skillStates(toProgressionInput(data))[skillId];
-  return { row: found.skill, data, state };
+  return ctx.tx(async (tx) => {
+    const [found] = await tx
+      .select({ skill })
+      .from(skill)
+      .innerJoin(adventure, eq(skill.adventureId, adventure.id))
+      .where(
+        and(
+          eq(skill.id, skillId),
+          eq(adventure.learnerId, ctx.learner.id),
+          adventureId === undefined ? undefined : eq(skill.adventureId, adventureId),
+        ),
+      );
+    if (!found) return null;
+    const data = (await loadProgressData(tx, [found.skill.adventureId])).get(
+      found.skill.adventureId,
+    )!;
+    const state = skillStates(toProgressionInput(data))[skillId];
+    return { row: found.skill, data, state };
+  });
 }
 
-async function loadCurrentQuest(db: AppDb, skillId: string) {
+async function loadCurrentQuest(db: Tx, skillId: string) {
   const [row] = await db
     .select()
     .from(questVersion)
@@ -177,22 +178,25 @@ export async function openSkill(
     const prereqs = data.skills.find((s) => s.id === row.id)!.prerequisites;
     const missing = prereqs.filter((p) => !data.completions.has(p));
     const names = missing.length
-      ? await ctx.db
-          .select({ id: skill.id, name: skill.name })
-          .from(skill)
-          .where(inArray(skill.id, missing))
-          .orderBy(skill.position)
+      ? await ctx.tx((tx) =>
+          tx
+            .select({ id: skill.id, name: skill.name })
+            .from(skill)
+            .where(inArray(skill.id, missing))
+            .orderBy(skill.position),
+        )
       : [];
     return ok({ state, skillId: row.id, prerequisites: names });
   }
 
-  const loadContent = async () => {
-    const [lessonRow] = await ctx.db
-      .select()
-      .from(lesson)
-      .where(eq(lesson.skillId, row.id));
-    return { lessonRow, quest: await loadCurrentQuest(ctx.db, row.id) };
-  };
+  const loadContent = () =>
+    ctx.tx(async (tx) => {
+      const [lessonRow] = await tx
+        .select()
+        .from(lesson)
+        .where(eq(lesson.skillId, row.id));
+      return { lessonRow, quest: await loadCurrentQuest(tx, row.id) };
+    });
   let { lessonRow, quest } = await loadContent();
   if ((!lessonRow || !quest) && row.contentState === "not_generated") {
     const failed = await generateSkillContent(ctx, row, options);
@@ -222,10 +226,12 @@ export async function openSkill(
         };
   const [completionRow] =
     state === "completed"
-      ? await ctx.db
-          .select({ kind: completion.kind, reflection: completion.reflection })
-          .from(completion)
-          .where(eq(completion.skillId, row.id))
+      ? await ctx.tx((tx) =>
+          tx
+            .select({ kind: completion.kind, reflection: completion.reflection })
+            .from(completion)
+            .where(eq(completion.skillId, row.id)),
+        )
       : [];
   return ok({
     state,
@@ -270,7 +276,7 @@ async function loadAttemptTarget(
   if (owned.row.questType !== "knowledge") {
     return fail("invalid_input", "This Skill does not have a Knowledge Quest.");
   }
-  const quest = await loadCurrentQuest(ctx.db, skillId);
+  const quest = await ctx.tx((tx) => loadCurrentQuest(tx, skillId));
   if (!quest) return fail("not_found", "Quest not found.");
   return ok({ owned, quest, questions: questionsOf(quest) });
 }
@@ -339,13 +345,22 @@ export async function computeProgression(
   ctx: UseCaseContext,
   owned: OwnedSkill,
 ): Promise<Progression> {
+  return ctx.tx((tx) => computeProgressionIn(tx, ctx.learner.id, owned));
+}
+
+/** `computeProgression` inside a caller's Learner-bound transaction. */
+export async function computeProgressionIn(
+  tx: Tx,
+  learnerId: string,
+  owned: OwnedSkill,
+): Promise<Progression> {
   const skillId = owned.row.id;
-  const adventureRows = await ctx.db
+  const adventureRows = await tx
     .select({ id: adventure.id })
     .from(adventure)
-    .where(eq(adventure.learnerId, ctx.learner.id));
+    .where(eq(adventure.learnerId, learnerId));
   const allData = await loadProgressData(
-    ctx.db,
+    tx,
     adventureRows.map((r) => r.id),
   );
   const before: ProgressionInput[] = [];
@@ -372,7 +387,7 @@ export async function computeProgression(
     )
     .map((s) => s.id);
   const newly = newlyIds.length
-    ? await ctx.db
+    ? await tx
         .select({ id: skill.id, name: skill.name })
         .from(skill)
         .where(inArray(skill.id, newlyIds))
@@ -431,12 +446,14 @@ export async function submitAttempt(
     return fail("invalid_input", "This Skill does not have a Knowledge Quest.");
   }
 
-  const [submitted] = await ctx.db
-    .select()
-    .from(questVersion)
-    .where(
-      and(eq(questVersion.id, questVersionId), eq(questVersion.skillId, skillId)),
-    );
+  const [submitted] = await ctx.tx((tx) =>
+    tx
+      .select()
+      .from(questVersion)
+      .where(
+        and(eq(questVersion.id, questVersionId), eq(questVersion.skillId, skillId)),
+      ),
+  );
   if (!submitted) return fail("invalid_input", "Unknown Quest version for this Skill.");
   if (!submitted.isCurrent) {
     return fail("quest_superseded", "This Quest version is no longer current.");
@@ -452,8 +469,8 @@ export async function submitAttempt(
 
   const now = (ctx.now ?? (() => new Date()))();
   const attemptId = randomUUID();
-  const statements: BatchItem<"sqlite">[] = [
-    ctx.db.insert(attempt).values({
+  const writeAttempt = (tx: Tx) =>
+    tx.insert(attempt).values({
       id: attemptId,
       skillId,
       questVersionId: submitted.id,
@@ -462,42 +479,54 @@ export async function submitAttempt(
       score: graded.correctCount,
       passed: graded.passed,
       createdAt: now,
-    }),
-    ctx.db
+    });
+  const touchAdventure = (tx: Tx) =>
+    tx
       .update(adventure)
       .set({ lastPlayedAt: now })
-      .where(eq(adventure.id, owned.row.adventureId)),
-  ];
+      .where(eq(adventure.id, owned.row.adventureId));
 
   if (!graded.passed) {
-    await ctx.db.batch(
-      statements as [BatchItem<"sqlite">, ...BatchItem<"sqlite">[]],
-    );
+    await ctx.tx(async (tx) => {
+      await writeAttempt(tx);
+      await touchAdventure(tx);
+    });
     return ok({ attemptId, passed: false, feedback, progression: null });
   }
 
   const progression = await computeProgression(ctx, owned);
 
-  // The unique constraint on completion.skill_id decides a race: the whole
-  // batch (Attempt, Completion, last-played time) lands or none of it does.
-  statements.push(
-    ctx.db.insert(completion).values({
-      id: randomUUID(),
-      skillId,
-      kind: "verified",
-      reflection: null,
-      completedAt: now,
-    }),
-  );
+  // One transaction: the Attempt, the Completion and the last-played time all
+  // land or none do. The share lock on the Skill row keeps a Regeneration from
+  // replacing the Quest version being submitted; the unique constraint on
+  // completion.skill_id decides a race between two passing submissions.
   try {
-    await ctx.db.batch(
-      statements as [BatchItem<"sqlite">, ...BatchItem<"sqlite">[]],
-    );
+    const stale = await ctx.tx(async (tx) => {
+      await tx.select({ id: skill.id }).from(skill).where(eq(skill.id, skillId)).for("share");
+      const [current] = await tx
+        .select({ id: questVersion.id })
+        .from(questVersion)
+        .where(and(eq(questVersion.skillId, skillId), eq(questVersion.isCurrent, true)));
+      if (current?.id !== submitted.id) return true;
+      await writeAttempt(tx);
+      await touchAdventure(tx);
+      await tx.insert(completion).values({
+        id: randomUUID(),
+        skillId,
+        kind: "verified",
+        reflection: null,
+        completedAt: now,
+      });
+      return false;
+    });
+    if (stale) {
+      return fail("quest_superseded", "This Quest version is no longer current.");
+    }
   } catch (error) {
-    const [existing] = await ctx.db
-      .select({ id: completion.id })
-      .from(completion)
-      .where(eq(completion.skillId, skillId));
+    // Postgres aborted that transaction: look again in a new one.
+    const [existing] = await ctx.tx((tx) =>
+      tx.select({ id: completion.id }).from(completion).where(eq(completion.skillId, skillId)),
+    );
     if (existing) {
       return fail("skill_completed", "This Skill is already Completed.");
     }
@@ -533,12 +562,14 @@ export async function getAttemptHistory(
   );
   if (!owned) return fail("not_found", "Skill not found.");
 
-  const rows = await ctx.db
-    .select({ attempt, quest: questVersion })
-    .from(attempt)
-    .innerJoin(questVersion, eq(attempt.questVersionId, questVersion.id))
-    .where(eq(attempt.skillId, owned.row.id))
-    .orderBy(desc(attempt.createdAt), desc(attempt.id));
+  const rows = await ctx.tx((tx) =>
+    tx
+      .select({ attempt, quest: questVersion })
+      .from(attempt)
+      .innerJoin(questVersion, eq(attempt.questVersionId, questVersion.id))
+      .where(eq(attempt.skillId, owned.row.id))
+      .orderBy(desc(attempt.createdAt), desc(attempt.id)),
+  );
 
   return ok(
     rows.map(({ attempt: a, quest }) => ({
@@ -597,13 +628,15 @@ export async function getCompletedResults(
   if (!owned) return fail("not_found", "Skill not found.");
   if (owned.state !== "completed") return ok(null);
 
-  const [row] = await ctx.db
-    .select({ attempt, quest: questVersion })
-    .from(attempt)
-    .innerJoin(questVersion, eq(attempt.questVersionId, questVersion.id))
-    .where(and(eq(attempt.skillId, owned.row.id), eq(attempt.passed, true)))
-    .orderBy(attempt.createdAt, attempt.id)
-    .limit(1);
+  const [row] = await ctx.tx((tx) =>
+    tx
+      .select({ attempt, quest: questVersion })
+      .from(attempt)
+      .innerJoin(questVersion, eq(attempt.questVersionId, questVersion.id))
+      .where(and(eq(attempt.skillId, owned.row.id), eq(attempt.passed, true)))
+      .orderBy(attempt.createdAt, attempt.id)
+      .limit(1),
+  );
   if (!row) return ok(null);
 
   return ok(reviewOf(row.attempt, questionsOf(row.quest)));

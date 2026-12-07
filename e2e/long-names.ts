@@ -1,4 +1,4 @@
-import { createClient } from "@libsql/client";
+import { createClient } from "./db";
 
 /** Long names by Skill position: 70–90 characters, and one very long unbroken word. */
 const LONG_SKILL_NAMES: Record<number, string> = {

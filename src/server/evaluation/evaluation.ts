@@ -157,8 +157,8 @@ export interface EvaluationPlan {
 }
 
 async function callsUsedToday(db: AppDb, now: Date): Promise<number> {
-  const rows = await db.all<{ calls: number }>(
-    sql`SELECT calls FROM ai_call_counter WHERE day = ${utcDay(now)}`,
+  const rows = await db.execute<{ calls: number }>(
+    sql`SELECT calls FROM skillforge.ai_call_counter WHERE day = ${utcDay(now)}`,
   );
   return rows[0] ? Number(rows[0].calls) : 0;
 }

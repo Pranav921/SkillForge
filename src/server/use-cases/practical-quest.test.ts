@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ENV } from "../ai/config";
 import { createAiRuntime } from "../ai/runtime";
 import { completion, learner } from "../db/schema";
-import { createTestDatabase, localContext, type TestDatabase } from "../test-support";
+import { createTestDatabase, localContext, withLearner, type TestDatabase } from "../test-support";
 import { getAdventure, getDashboard, type AdventureView } from "./adventures";
 import { generateAdventure } from "./generate-adventure";
 import { openSkill } from "./knowledge-quest";
@@ -20,7 +20,7 @@ beforeAll(async () => {
   ctx = await localContext(t.db);
   const now = new Date();
   await t.db.insert(learner).values({ id: "learner-2", createdAt: now });
-  other = { db: t.db, learner: { id: "learner-2", createdAt: now } };
+  other = withLearner(t.db, { id: "learner-2", createdAt: now });
 });
 afterAll(async () => {
   await t.cleanup();

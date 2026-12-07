@@ -7,7 +7,7 @@ import {
   type PgTestDatabase,
   type SeededAdventure,
   type TransactionSql,
-} from "../test-support-pg";
+} from "../test-support";
 
 type Sql = TransactionSql;
 

@@ -43,37 +43,39 @@ export async function completePracticalQuest(
     return fail("invalid_input", "This Skill does not have a Practical Quest.");
   }
   // There is nothing to complete until the Quest's content exists.
-  const [quest] = await ctx.db
-    .select({ id: questVersion.id })
-    .from(questVersion)
-    .where(and(eq(questVersion.skillId, skillId), eq(questVersion.isCurrent, true)));
+  const [quest] = await ctx.tx((tx) =>
+    tx
+      .select({ id: questVersion.id })
+      .from(questVersion)
+      .where(and(eq(questVersion.skillId, skillId), eq(questVersion.isCurrent, true))),
+  );
   if (!quest) return fail("not_found", "Quest not found.");
 
   const progression = await computeProgression(ctx, owned);
   const now = (ctx.now ?? (() => new Date()))();
   const text = reflection?.trim() ? reflection : null;
 
-  // The unique constraint on completion.skill_id decides a race: the whole
-  // batch (Completion, last-played time) lands or none of it does.
+  // The unique constraint on completion.skill_id decides a race: the Completion
+  // and the last-played time are one transaction and land or do not.
   try {
-    await ctx.db.batch([
-      ctx.db.insert(completion).values({
+    await ctx.tx(async (tx) => {
+      await tx.insert(completion).values({
         id: randomUUID(),
         skillId,
         kind: "self_reported",
         reflection: text,
         completedAt: now,
-      }),
-      ctx.db
+      });
+      await tx
         .update(adventure)
         .set({ lastPlayedAt: now })
-        .where(eq(adventure.id, owned.row.adventureId)),
-    ]);
+        .where(eq(adventure.id, owned.row.adventureId));
+    });
   } catch (error) {
-    const [existing] = await ctx.db
-      .select({ id: completion.id })
-      .from(completion)
-      .where(eq(completion.skillId, skillId));
+    // Postgres aborted that transaction: look again in a new one.
+    const [existing] = await ctx.tx((tx) =>
+      tx.select({ id: completion.id }).from(completion).where(eq(completion.skillId, skillId)),
+    );
     if (existing) return fail("skill_completed", "This Skill is already Completed.");
     throw error;
   }

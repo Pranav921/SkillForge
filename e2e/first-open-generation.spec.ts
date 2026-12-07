@@ -1,4 +1,4 @@
-import { createClient } from "@libsql/client";
+import { createClient } from "./db";
 import { type Page } from "@playwright/test";
 import { completeSkills, skillIdAt } from "./complete-skills";
 import { deleteAdventure } from "./delete-adventures";

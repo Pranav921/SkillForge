@@ -35,7 +35,7 @@ afterAll(async () => {
   await t.cleanup();
 });
 beforeEach(async () => {
-  await t.db.run(sql`DELETE FROM ai_call_counter`);
+  await t.db.execute(sql`DELETE FROM ai_call_counter`);
 });
 
 function setup(env: Record<string, string> = {}) {

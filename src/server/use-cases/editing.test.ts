@@ -10,7 +10,7 @@ import {
   questVersion,
   skill,
 } from "../db/schema";
-import { createTestDatabase, localContext, type TestDatabase } from "../test-support";
+import { createTestDatabase, localContext, withLearner, type TestDatabase } from "../test-support";
 import { getAdventure, getDashboard, type AdventureView } from "./adventures";
 import {
   deleteAdventure,
@@ -30,7 +30,7 @@ beforeAll(async () => {
   ctx = await localContext(t.db);
   const now = new Date();
   await t.db.insert(learner).values({ id: "learner-2", createdAt: now });
-  other = { db: t.db, learner: { id: "learner-2", createdAt: now } };
+  other = withLearner(t.db, { id: "learner-2", createdAt: now });
 });
 afterAll(async () => {
   await t.cleanup();

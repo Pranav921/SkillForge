@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
-import type { BatchItem } from "drizzle-orm/batch";
 import type { AiLogger } from "../ai/config";
 import { CONTENT_FAILURE_MESSAGES, generateContent, type FailureType } from "../ai/pipeline";
 import type { AiRuntime } from "../ai/runtime";
@@ -71,17 +70,17 @@ function shareGeneration(
   return running;
 }
 
-type Batch = [BatchItem<"sqlite">, ...BatchItem<"sqlite">[]];
-
 export async function loadAdventureBrief(ctx: UseCaseContext, adventureId: string) {
-  const [row] = await ctx.db
-    .select({
-      goal: adventure.goal,
-      background: adventure.background,
-      startingDifficulty: adventure.startingDifficulty,
-    })
-    .from(adventure)
-    .where(eq(adventure.id, adventureId));
+  const [row] = await ctx.tx((tx) =>
+    tx
+      .select({
+        goal: adventure.goal,
+        background: adventure.background,
+        startingDifficulty: adventure.startingDifficulty,
+      })
+      .from(adventure)
+      .where(eq(adventure.id, adventureId)),
+  );
   return {
     goal: row?.goal ?? "",
     ...(row?.background ? { background: row.background } : {}),
@@ -91,19 +90,23 @@ export async function loadAdventureBrief(ctx: UseCaseContext, adventureId: strin
 
 /** True when this Skill already has its Lesson and a current Quest version. */
 export async function skillHasContent(ctx: UseCaseContext, skillId: string): Promise<boolean> {
-  const [lessonRow] = await ctx.db
-    .select({ skillId: lesson.skillId })
-    .from(lesson)
-    .where(eq(lesson.skillId, skillId));
-  const [quest] = await ctx.db
-    .select({ id: questVersion.id })
-    .from(questVersion)
-    .where(and(eq(questVersion.skillId, skillId), eq(questVersion.isCurrent, true)));
-  return Boolean(lessonRow && quest);
+  return ctx.tx(async (tx) => {
+    const [lessonRow] = await tx
+      .select({ skillId: lesson.skillId })
+      .from(lesson)
+      .where(eq(lesson.skillId, skillId));
+    const [quest] = await tx
+      .select({ id: questVersion.id })
+      .from(questVersion)
+      .where(and(eq(questVersion.skillId, skillId), eq(questVersion.isCurrent, true)));
+    return Boolean(lessonRow && quest);
+  });
 }
 
 export async function skillExists(ctx: UseCaseContext, skillId: string): Promise<boolean> {
-  const [row] = await ctx.db.select({ id: skill.id }).from(skill).where(eq(skill.id, skillId));
+  const [row] = await ctx.tx((tx) =>
+    tx.select({ id: skill.id }).from(skill).where(eq(skill.id, skillId)),
+  );
   return Boolean(row);
 }
 
@@ -160,28 +163,30 @@ async function runSkillGeneration(
 
   const now = (ctx.now ?? (() => new Date()))();
   try {
-    await ctx.db.batch([
-      ctx.db.insert(lesson).values({
+    // One transaction (no provider call inside it): all three rows land or none.
+    await ctx.tx(async (tx) => {
+      await tx.insert(lesson).values({
         skillId: skillRow.id,
         body: content.lesson.body,
         searchPhrases: [...content.lesson.searchPhrases],
         links: null,
-      }),
-      ctx.db.insert(questVersion).values({
+      });
+      await tx.insert(questVersion).values({
         id: randomUUID(),
         skillId: skillRow.id,
         version: 1,
         content: structuredClone(content.quest),
         isCurrent: true,
         createdAt: now,
-      }),
-      ctx.db
+      });
+      await tx
         .update(skill)
         .set({ contentState: "generated" })
-        .where(eq(skill.id, skillRow.id)),
-    ] as Batch);
+        .where(eq(skill.id, skillRow.id));
+    });
   } catch (error) {
     // A simultaneous first open saved it first; its content is the one served.
+    // (That transaction was aborted; these reads run in new ones.)
     if (await skillHasContent(ctx, skillRow.id)) return null;
     if (!(await skillExists(ctx, skillRow.id))) return DELETED;
     throw error;
@@ -190,23 +195,27 @@ async function runSkillGeneration(
 }
 
 async function bossHasContent(ctx: UseCaseContext, adventureId: string): Promise<boolean> {
-  const [row] = await ctx.db
-    .select({ id: bossQuestVersion.id })
-    .from(bossQuestVersion)
-    .where(
-      and(
-        eq(bossQuestVersion.adventureId, adventureId),
-        eq(bossQuestVersion.isCurrent, true),
+  const [row] = await ctx.tx((tx) =>
+    tx
+      .select({ id: bossQuestVersion.id })
+      .from(bossQuestVersion)
+      .where(
+        and(
+          eq(bossQuestVersion.adventureId, adventureId),
+          eq(bossQuestVersion.isCurrent, true),
+        ),
       ),
-    );
+  );
   return Boolean(row);
 }
 
 async function bossExists(ctx: UseCaseContext, adventureId: string): Promise<boolean> {
-  const [row] = await ctx.db
-    .select({ adventureId: bossQuest.adventureId })
-    .from(bossQuest)
-    .where(eq(bossQuest.adventureId, adventureId));
+  const [row] = await ctx.tx((tx) =>
+    tx
+      .select({ adventureId: bossQuest.adventureId })
+      .from(bossQuest)
+      .where(eq(bossQuest.adventureId, adventureId)),
+  );
   return Boolean(row);
 }
 
@@ -235,17 +244,21 @@ async function runBossGeneration(
 ): Promise<GenerationResult> {
   // An earlier run may have saved it after the caller looked.
   if (await bossHasContent(ctx, adventureId)) return null;
-  const [outline] = await ctx.db
-    .select({ name: bossQuest.name, description: bossQuest.description })
-    .from(bossQuest)
-    .where(eq(bossQuest.adventureId, adventureId));
+  const [outline] = await ctx.tx((tx) =>
+    tx
+      .select({ name: bossQuest.name, description: bossQuest.description })
+      .from(bossQuest)
+      .where(eq(bossQuest.adventureId, adventureId)),
+  );
   if (!outline) return DELETED;
   const brief = await loadAdventureBrief(ctx, adventureId);
-  const skills = await ctx.db
-    .select({ name: skill.name, objectives: skill.objectives })
-    .from(skill)
-    .where(eq(skill.adventureId, adventureId))
-    .orderBy(skill.position);
+  const skills = await ctx.tx((tx) =>
+    tx
+      .select({ name: skill.name, objectives: skill.objectives })
+      .from(skill)
+      .where(eq(skill.adventureId, adventureId))
+      .orderBy(skill.position),
+  );
   const outcome = await generateContent(
     runtime,
     {
@@ -264,20 +277,20 @@ async function runBossGeneration(
 
   const now = (ctx.now ?? (() => new Date()))();
   try {
-    await ctx.db.batch([
-      ctx.db
+    await ctx.tx(async (tx) => {
+      await tx
         .update(bossQuest)
         .set({ capstoneTask: content.capstoneTask })
-        .where(eq(bossQuest.adventureId, adventureId)),
-      ctx.db.insert(bossQuestVersion).values({
+        .where(eq(bossQuest.adventureId, adventureId));
+      await tx.insert(bossQuestVersion).values({
         id: randomUUID(),
         adventureId,
         version: 1,
         content: structuredClone({ questions: content.questions }),
         isCurrent: true,
         createdAt: now,
-      }),
-    ] as Batch);
+      });
+    });
   } catch (error) {
     if (await bossHasContent(ctx, adventureId)) return null;
     if (!(await bossExists(ctx, adventureId))) return DELETED;

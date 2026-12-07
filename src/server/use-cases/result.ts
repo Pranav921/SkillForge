@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { RandomSource } from "@/domain/quiz";
-import type { AppDb } from "../db/client";
+import type { Tx } from "../db/client";
 import type { Learner } from "../learner";
 
 export type UseCaseErrorCode =
@@ -33,10 +33,12 @@ export const fail = (code: UseCaseErrorCode, message: string): Result<never> => 
 
 /**
  * What every operation receives. The Learner is resolved by the server
- * (see learner.ts), never taken from client input.
+ * (see learner.ts), never taken from client input. The database is reachable
+ * only through `tx`: a short transaction that first binds this Learner for
+ * row-level security. Never call an AI provider inside the callback.
  */
 export interface UseCaseContext {
-  db: AppDb;
+  tx<T>(fn: (tx: Tx) => Promise<T>): Promise<T>;
   learner: Learner;
   now?: () => Date;
   /** Shuffle source for Quest presentation; tests inject a seeded one. */

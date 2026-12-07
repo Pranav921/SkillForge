@@ -59,7 +59,7 @@ function spyFactories(overrides: Partial<ModelFactories> = {}) {
 }
 
 async function resetCounter() {
-  await t.db.run(sql`DELETE FROM ai_call_counter`);
+  await t.db.execute(sql`DELETE FROM ai_call_counter`);
 }
 
 describe("no fallback between providers", () => {
@@ -182,7 +182,7 @@ describe("daily call cap", () => {
     await expect(
       generateText({ model: runtime.model!, prompt: goal, maxRetries: 0 }),
     ).rejects.toMatchObject({ code: "daily_cap_reached" });
-    const rows = await t.db.all<{ calls: number }>(
+    const rows = await t.db.execute<{ calls: number }>(
       sql`SELECT calls FROM ai_call_counter WHERE day = ${utcDay(now)}`,
     );
     expect(rows.map((r) => r.calls)).toEqual([2]);

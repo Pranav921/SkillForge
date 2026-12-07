@@ -7,7 +7,7 @@ import {
   type PgTestDatabase,
   type Sql,
   type TransactionSql,
-} from "../test-support-pg";
+} from "../test-support";
 
 // The constraints of the PostgreSQL baseline, ported from constraints.test.ts.
 // They hold for every role, so setup and assertions use the owner connection.

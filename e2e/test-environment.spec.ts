@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import type { NextConfig } from "next";
-import playwrightConfig from "../playwright.config";
+import playwrightConfig, { E2E_AI_DATABASE_URL, E2E_DATABASE_URL } from "../playwright.config";
 import { ENV } from "../src/server/ai/config";
 import { expect, test } from "./fixtures";
 import { definesGraphLibrary } from "./graph-library";
@@ -162,7 +162,7 @@ test("both test servers set every setting, so .env.local can fill none", () => {
     {
       SKILLFORGE_AI_PROVIDER: "none",
       SKILLFORGE_OFFER_SAMPLE: "1",
-      SKILLFORGE_DATABASE_URL: "file:./data/e2e.db",
+      SKILLFORGE_DATABASE_URL: E2E_DATABASE_URL,
       SKILLFORGE_DIST_DIR: ".next-e2e",
       SKILLFORGE_DEV_CACHE: "off",
     },
@@ -170,7 +170,7 @@ test("both test servers set every setting, so .env.local can fill none", () => {
       SKILLFORGE_AI_PROVIDER: "fixture",
       SKILLFORGE_AI_FIXTURE_ENABLED: "1",
       SKILLFORGE_AI_DAILY_CAP: "500",
-      SKILLFORGE_DATABASE_URL: "file:./data/e2e-ai.db",
+      SKILLFORGE_DATABASE_URL: E2E_AI_DATABASE_URL,
       SKILLFORGE_DIST_DIR: ".next-e2e-ai",
       SKILLFORGE_DEV_CACHE: "off",
     },

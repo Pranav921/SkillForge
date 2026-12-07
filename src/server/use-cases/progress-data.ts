@@ -1,6 +1,6 @@
 import { eq, inArray } from "drizzle-orm";
 import type { ProgressionInput } from "@/domain/progression";
-import type { AppDb } from "../db/client";
+import type { Tx } from "../db/client";
 import {
   bossPartCompletion,
   completion,
@@ -21,7 +21,7 @@ export interface AdventureProgressData {
  * pass only Adventure ids they have already checked belong to the Learner.
  */
 export async function loadProgressData(
-  db: AppDb,
+  db: Tx,
   adventureIds: string[],
 ): Promise<Map<string, AdventureProgressData>> {
   const byAdventure = new Map<string, AdventureProgressData>();

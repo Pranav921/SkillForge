@@ -1,26 +1,33 @@
 import { sql } from "drizzle-orm";
 import {
+  bigint,
+  boolean,
   integer,
+  jsonb,
+  numeric,
+  pgSchema,
   primaryKey,
-  real,
-  sqliteTable,
   text,
+  timestamp as pgTimestamp,
   unique,
   uniqueIndex,
-} from "drizzle-orm/sqlite-core";
+} from "drizzle-orm/pg-core";
 
-// Mirrors migrations/*.sql. Migrations are hand-written; schema-drift.test.ts
-// fails if the two disagree. XP and Level are never stored (computed from
-// Completions by the domain rules).
+// Mirrors pg-migrations/*.sql, in the `skillforge` schema. Migrations are
+// hand-written; schema-drift.test.ts fails if the two disagree. XP and Level
+// are never stored (computed from Completions by the domain rules).
 
-const timestamp = (name: string) => integer(name, { mode: "timestamp_ms" });
+export const skillforge = pgSchema("skillforge");
 
-export const learner = sqliteTable("learner", {
+const timestamp = (name: string) =>
+  pgTimestamp(name, { withTimezone: true, mode: "date" });
+
+export const learner = skillforge.table("learner", {
   id: text("id").primaryKey().notNull(),
   createdAt: timestamp("created_at").notNull(),
 });
 
-export const adventure = sqliteTable("adventure", {
+export const adventure = skillforge.table("adventure", {
   id: text("id").primaryKey().notNull(),
   learnerId: text("learner_id")
     .notNull()
@@ -37,7 +44,7 @@ export const adventure = sqliteTable("adventure", {
   lastPlayedAt: timestamp("last_played_at").notNull(),
 });
 
-export const skill = sqliteTable(
+export const skill = skillforge.table(
   "skill",
   {
     id: text("id").primaryKey().notNull(),
@@ -47,9 +54,7 @@ export const skill = sqliteTable(
     position: integer("position").notNull(),
     name: text("name").notNull(),
     description: text("description").notNull(),
-    objectives: text("objectives", { mode: "json" })
-      .$type<string[]>()
-      .notNull(),
+    objectives: jsonb("objectives").$type<string[]>().notNull(),
     tier: integer("tier").notNull(),
     questType: text("quest_type", {
       enum: ["knowledge", "practical"],
@@ -61,7 +66,7 @@ export const skill = sqliteTable(
   (t) => [unique().on(t.adventureId, t.position)],
 );
 
-export const prerequisite = sqliteTable(
+export const prerequisite = skillforge.table(
   "prerequisite",
   {
     skillId: text("skill_id")
@@ -74,21 +79,17 @@ export const prerequisite = sqliteTable(
   (t) => [primaryKey({ columns: [t.skillId, t.prerequisiteSkillId] })],
 );
 
-export const lesson = sqliteTable("lesson", {
+export const lesson = skillforge.table("lesson", {
   skillId: text("skill_id")
     .primaryKey()
     .notNull()
     .references(() => skill.id, { onDelete: "cascade" }),
   body: text("body").notNull(),
-  searchPhrases: text("search_phrases", { mode: "json" })
-    .$type<string[]>()
-    .notNull(),
-  links: text("links", { mode: "json" }).$type<
-    { title: string; url: string }[]
-  >(),
+  searchPhrases: jsonb("search_phrases").$type<string[]>().notNull(),
+  links: jsonb("links").$type<{ title: string; url: string }[]>(),
 });
 
-export const questVersion = sqliteTable(
+export const questVersion = skillforge.table(
   "quest_version",
   {
     id: text("id").primaryKey().notNull(),
@@ -96,19 +97,19 @@ export const questVersion = sqliteTable(
       .notNull()
       .references(() => skill.id, { onDelete: "cascade" }),
     version: integer("version").notNull(),
-    content: text("content", { mode: "json" }).$type<unknown>().notNull(),
-    isCurrent: integer("is_current", { mode: "boolean" }).notNull(),
+    content: jsonb("content").$type<unknown>().notNull(),
+    isCurrent: boolean("is_current").notNull(),
     createdAt: timestamp("created_at").notNull(),
   },
   (t) => [
     unique().on(t.skillId, t.version),
     uniqueIndex("quest_version_current_idx")
       .on(t.skillId)
-      .where(sql`${t.isCurrent} = 1`),
+      .where(sql`${t.isCurrent}`),
   ],
 );
 
-export const bossQuest = sqliteTable("boss_quest", {
+export const bossQuest = skillforge.table("boss_quest", {
   adventureId: text("adventure_id")
     .primaryKey()
     .notNull()
@@ -118,7 +119,7 @@ export const bossQuest = sqliteTable("boss_quest", {
   capstoneTask: text("capstone_task").notNull(),
 });
 
-export const bossQuestVersion = sqliteTable(
+export const bossQuestVersion = skillforge.table(
   "boss_quest_version",
   {
     id: text("id").primaryKey().notNull(),
@@ -126,19 +127,19 @@ export const bossQuestVersion = sqliteTable(
       .notNull()
       .references(() => bossQuest.adventureId, { onDelete: "cascade" }),
     version: integer("version").notNull(),
-    content: text("content", { mode: "json" }).$type<unknown>().notNull(),
-    isCurrent: integer("is_current", { mode: "boolean" }).notNull(),
+    content: jsonb("content").$type<unknown>().notNull(),
+    isCurrent: boolean("is_current").notNull(),
     createdAt: timestamp("created_at").notNull(),
   },
   (t) => [
     unique().on(t.adventureId, t.version),
     uniqueIndex("boss_quest_version_current_idx")
       .on(t.adventureId)
-      .where(sql`${t.isCurrent} = 1`),
+      .where(sql`${t.isCurrent}`),
   ],
 );
 
-export const attempt = sqliteTable("attempt", {
+export const attempt = skillforge.table("attempt", {
   id: text("id").primaryKey().notNull(),
   skillId: text("skill_id")
     .notNull()
@@ -146,17 +147,15 @@ export const attempt = sqliteTable("attempt", {
   questVersionId: text("quest_version_id")
     .notNull()
     .references(() => questVersion.id, { onDelete: "cascade" }),
-  shownOrder: text("shown_order", { mode: "json" }).$type<unknown>().notNull(),
-  chosenOptions: text("chosen_options", { mode: "json" })
-    .$type<unknown>()
-    .notNull(),
+  shownOrder: jsonb("shown_order").$type<unknown>().notNull(),
+  chosenOptions: jsonb("chosen_options").$type<unknown>().notNull(),
   score: integer("score").notNull(),
-  passed: integer("passed", { mode: "boolean" }).notNull(),
+  passed: boolean("passed").notNull(),
   createdAt: timestamp("created_at").notNull(),
 });
 
 /** An Attempt at the Boss Quest's knowledge part. */
-export const bossAttempt = sqliteTable("boss_attempt", {
+export const bossAttempt = skillforge.table("boss_attempt", {
   id: text("id").primaryKey().notNull(),
   adventureId: text("adventure_id")
     .notNull()
@@ -164,16 +163,14 @@ export const bossAttempt = sqliteTable("boss_attempt", {
   bossQuestVersionId: text("boss_quest_version_id")
     .notNull()
     .references(() => bossQuestVersion.id, { onDelete: "cascade" }),
-  shownOrder: text("shown_order", { mode: "json" }).$type<unknown>().notNull(),
-  chosenOptions: text("chosen_options", { mode: "json" })
-    .$type<unknown>()
-    .notNull(),
+  shownOrder: jsonb("shown_order").$type<unknown>().notNull(),
+  chosenOptions: jsonb("chosen_options").$type<unknown>().notNull(),
   score: integer("score").notNull(),
-  passed: integer("passed", { mode: "boolean" }).notNull(),
+  passed: boolean("passed").notNull(),
   createdAt: timestamp("created_at").notNull(),
 });
 
-export const completion = sqliteTable("completion", {
+export const completion = skillforge.table("completion", {
   id: text("id").primaryKey().notNull(),
   skillId: text("skill_id")
     .notNull()
@@ -184,22 +181,24 @@ export const completion = sqliteTable("completion", {
   completedAt: timestamp("completed_at").notNull(),
 });
 
-export const bossPartCompletion = sqliteTable(
+export const bossPartCompletion = skillforge.table(
   "boss_part_completion",
   {
     id: text("id").primaryKey().notNull(),
+    /** Orders completions in the order they were recorded. */
+    seq: bigint("seq", { mode: "number" }).generatedAlwaysAsIdentity().notNull(),
     adventureId: text("adventure_id")
       .notNull()
       .references(() => bossQuest.adventureId, { onDelete: "cascade" }),
     part: text("part", { enum: ["knowledge", "capstone"] }).notNull(),
+    completedAt: timestamp("completed_at").notNull(),
     /** Only the capstone part has one. */
     reflection: text("reflection"),
-    completedAt: timestamp("completed_at").notNull(),
   },
   (t) => [unique().on(t.adventureId, t.part)],
 );
 
-export const aiCallCounter = sqliteTable("ai_call_counter", {
+export const aiCallCounter = skillforge.table("ai_call_counter", {
   /** UTC day, YYYY-MM-DD. */
   day: text("day").primaryKey().notNull(),
   calls: integer("calls").notNull(),
@@ -209,7 +208,7 @@ export const aiCallCounter = sqliteTable("ai_call_counter", {
  * One provider call that returned a response. Numbers and fixed names only:
  * never prompt, response or Learner text.
  */
-export const aiUsage = sqliteTable("ai_usage", {
+export const aiUsage = skillforge.table("ai_usage", {
   id: text("id").primaryKey().notNull(),
   createdAt: timestamp("created_at").notNull(),
   provider: text("provider").notNull(),
@@ -221,5 +220,9 @@ export const aiUsage = sqliteTable("ai_usage", {
   inputTokens: integer("input_tokens"),
   outputTokens: integer("output_tokens"),
   /** Null when no price is configured or the tokens are unknown. */
-  estimatedCostUsd: real("estimated_cost_usd"),
+  estimatedCostUsd: numeric("estimated_cost_usd", { mode: "number" }),
+  /** Optional attribution; cleared when the Learner is deleted. */
+  learnerId: text("learner_id").references(() => learner.id, {
+    onDelete: "set null",
+  }),
 });

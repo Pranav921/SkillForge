@@ -39,8 +39,8 @@ afterAll(async () => {
   await t.cleanup();
 });
 beforeEach(async () => {
-  await t.db.run(sql`DELETE FROM adventure`);
-  await t.db.run(sql`DELETE FROM ai_call_counter`);
+  await t.db.execute(sql`DELETE FROM adventure`);
+  await t.db.execute(sql`DELETE FROM ai_call_counter`);
   runtime = createAiRuntime({ db: t.db, env: FIXTURE_ENV, logger });
   state.runtime = runtime;
 });

@@ -1,4 +1,4 @@
-import { createClient } from "@libsql/client";
+import { createClient } from "./db";
 
 /** The id of an Adventure's Skill, by position. A Locked Skill has no link to read it from. */
 export async function skillIdAt(adventureId: string, position: number) {

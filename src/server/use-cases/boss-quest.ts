@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
-import type { BatchItem } from "drizzle-orm/batch";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { questionSchema, type Question } from "@/domain/content/schemas";
 import {
@@ -17,6 +16,7 @@ import {
   totalXp,
 } from "@/domain/progression";
 import type { FailureType } from "../ai/pipeline";
+import type { Tx } from "../db/client";
 import {
   adventure,
   bossAttempt,
@@ -84,24 +84,26 @@ async function loadOwnedBoss(
   ctx: UseCaseContext,
   adventureId: string,
 ): Promise<OwnedBoss | null> {
-  const [found] = await ctx.db
-    .select({ boss: bossQuest })
-    .from(bossQuest)
-    .innerJoin(adventure, eq(bossQuest.adventureId, adventure.id))
-    .where(
-      and(eq(adventure.id, adventureId), eq(adventure.learnerId, ctx.learner.id)),
-    );
-  if (!found) return null;
-  const data = (await loadProgressData(ctx.db, [adventureId])).get(adventureId)!;
-  return {
-    adventureId,
-    boss: found.boss,
-    data,
-    locked: bossQuestState(toProgressionInput(data)) === "locked",
-  };
+  return ctx.tx(async (tx) => {
+    const [found] = await tx
+      .select({ boss: bossQuest })
+      .from(bossQuest)
+      .innerJoin(adventure, eq(bossQuest.adventureId, adventure.id))
+      .where(
+        and(eq(adventure.id, adventureId), eq(adventure.learnerId, ctx.learner.id)),
+      );
+    if (!found) return null;
+    const data = (await loadProgressData(tx, [adventureId])).get(adventureId)!;
+    return {
+      adventureId,
+      boss: found.boss,
+      data,
+      locked: bossQuestState(toProgressionInput(data)) === "locked",
+    };
+  });
 }
 
-async function loadCurrentVersion(db: UseCaseContext["db"], adventureId: string) {
+async function loadCurrentVersion(db: Tx, adventureId: string) {
   const [row] = await db
     .select()
     .from(bossQuestVersion)
@@ -177,11 +179,13 @@ export async function openBossQuest(
       .filter((s) => !data.completions.has(s.id))
       .map((s) => s.id);
     const names = remaining.length
-      ? await ctx.db
-          .select({ id: skill.id, name: skill.name })
-          .from(skill)
-          .where(inArray(skill.id, remaining))
-          .orderBy(skill.position)
+      ? await ctx.tx((tx) =>
+          tx
+            .select({ id: skill.id, name: skill.name })
+            .from(skill)
+            .where(inArray(skill.id, remaining))
+            .orderBy(skill.position),
+        )
       : [];
     return ok({
       state: "locked",
@@ -191,7 +195,7 @@ export async function openBossQuest(
     });
   }
 
-  let version = await loadCurrentVersion(ctx.db, owned.adventureId);
+  let version = await ctx.tx((tx) => loadCurrentVersion(tx, owned.adventureId));
   if (!version) {
     const failed = await generateBossContent(ctx, owned.adventureId, options);
     if (failed === DELETED) return fail("not_found", "Boss Quest not found.");
@@ -203,7 +207,7 @@ export async function openBossQuest(
         ...failed,
       });
     }
-    version = await loadCurrentVersion(ctx.db, owned.adventureId);
+    version = await ctx.tx((tx) => loadCurrentVersion(tx, owned.adventureId));
   }
   if (!version) throw new Error(`Boss Quest ${owned.adventureId} has no content.`);
   // The capstone task is saved together with the content, which may have
@@ -212,15 +216,17 @@ export async function openBossQuest(
     boss = (await loadOwnedBoss(ctx, owned.adventureId))?.boss ?? boss;
   }
   const [capstoneRow] = data.bossParts.has("capstone")
-    ? await ctx.db
-        .select({ reflection: bossPartCompletion.reflection })
-        .from(bossPartCompletion)
-        .where(
-          and(
-            eq(bossPartCompletion.adventureId, owned.adventureId),
-            eq(bossPartCompletion.part, "capstone"),
+    ? await ctx.tx((tx) =>
+        tx
+          .select({ reflection: bossPartCompletion.reflection })
+          .from(bossPartCompletion)
+          .where(
+            and(
+              eq(bossPartCompletion.adventureId, owned.adventureId),
+              eq(bossPartCompletion.part, "capstone"),
+            ),
           ),
-        )
+      )
     : [];
   const conquered = isConquered(toProgressionInput(data));
   return ok({
@@ -259,7 +265,7 @@ export async function startBossAttempt(
   if (!owned) return fail("not_found", "Boss Quest not found.");
   const playable = checkPlayable(owned, "knowledge");
   if (!playable.ok) return playable;
-  const version = await loadCurrentVersion(ctx.db, owned.adventureId);
+  const version = await ctx.tx((tx) => loadCurrentVersion(tx, owned.adventureId));
   if (!version) return fail("not_found", "Boss Quest content not found.");
   return ok({
     adventureId: owned.adventureId,
@@ -295,23 +301,25 @@ const submitInput = z.strictObject({
  * counted by the progression rules once both part rows exist.
  */
 async function progressionAfterPart(
-  ctx: UseCaseContext,
+  tx: Tx,
+  learnerId: string,
   adventureId: string,
   part: Part,
 ): Promise<Progression> {
-  const adventureRows = await ctx.db
+  const adventureRows = await tx
     .select({ id: adventure.id })
     .from(adventure)
-    .where(eq(adventure.learnerId, ctx.learner.id));
+    .where(eq(adventure.learnerId, learnerId));
   const allData = await loadProgressData(
-    ctx.db,
+    tx,
     adventureRows.map((r) => r.id),
   );
-  const [last] = await ctx.db
+  // The identity column orders the parts in the order they were recorded.
+  const [last] = await tx
     .select({ part: bossPartCompletion.part })
     .from(bossPartCompletion)
     .where(eq(bossPartCompletion.adventureId, adventureId))
-    .orderBy(sql`rowid desc`)
+    .orderBy(desc(bossPartCompletion.seq))
     .limit(1);
   const thisData = allData.get(adventureId)!;
   const conquered =
@@ -328,33 +336,47 @@ async function progressionAfterPart(
   };
 }
 
-/** The whole batch lands or none of it does; the unique part row decides a race. */
-async function writeBatch(
+/**
+ * Everything `write` does lands or none of it does, in one transaction. The
+ * Boss Quest row is locked first, so two parts are recorded one after the other
+ * and the identity order matches the commit order; the unique part row then
+ * decides a race. After a violation (which aborts the transaction) the part is
+ * looked up again in a new one.
+ */
+async function writeInTransaction<T>(
   ctx: UseCaseContext,
   adventureId: string,
   part: Part,
-  statements: BatchItem<"sqlite">[],
-): Promise<Result<null>> {
+  write: (tx: Tx) => Promise<T>,
+): Promise<Result<T>> {
   try {
-    await ctx.db.batch(
-      statements as [BatchItem<"sqlite">, ...BatchItem<"sqlite">[]],
+    return ok(
+      await ctx.tx(async (tx) => {
+        await tx
+          .select({ id: bossQuest.adventureId })
+          .from(bossQuest)
+          .where(eq(bossQuest.adventureId, adventureId))
+          .for("update");
+        return write(tx);
+      }),
     );
   } catch (error) {
-    const [existing] = await ctx.db
-      .select({ id: bossPartCompletion.id })
-      .from(bossPartCompletion)
-      .where(
-        and(
-          eq(bossPartCompletion.adventureId, adventureId),
-          eq(bossPartCompletion.part, part),
+    const [existing] = await ctx.tx((tx) =>
+      tx
+        .select({ id: bossPartCompletion.id })
+        .from(bossPartCompletion)
+        .where(
+          and(
+            eq(bossPartCompletion.adventureId, adventureId),
+            eq(bossPartCompletion.part, part),
+          ),
         ),
-      );
+    );
     if (existing) {
       return fail("boss_part_completed", "This Boss Quest part is already done.");
     }
     throw error;
   }
-  return ok(null);
 }
 
 /**
@@ -374,15 +396,17 @@ export async function submitBossAttempt(
   const playable = checkPlayable(owned, "knowledge");
   if (!playable.ok) return playable;
 
-  const [submitted] = await ctx.db
-    .select()
-    .from(bossQuestVersion)
-    .where(
-      and(
-        eq(bossQuestVersion.id, questVersionId),
-        eq(bossQuestVersion.adventureId, adventureId),
+  const [submitted] = await ctx.tx((tx) =>
+    tx
+      .select()
+      .from(bossQuestVersion)
+      .where(
+        and(
+          eq(bossQuestVersion.id, questVersionId),
+          eq(bossQuestVersion.adventureId, adventureId),
+        ),
       ),
-    );
+  );
   if (!submitted) return fail("invalid_input", "Unknown Boss Quest version.");
   if (!submitted.isCurrent) {
     return fail("quest_superseded", "This Quest version is no longer current.");
@@ -397,8 +421,8 @@ export async function submitBossAttempt(
 
   const now = (ctx.now ?? (() => new Date()))();
   const attemptId = randomUUID();
-  const statements: BatchItem<"sqlite">[] = [
-    ctx.db.insert(bossAttempt).values({
+  const written = await writeInTransaction(ctx, adventureId, "knowledge", async (tx) => {
+    await tx.insert(bossAttempt).values({
       id: attemptId,
       adventureId,
       bossQuestVersionId: submitted.id,
@@ -407,30 +431,29 @@ export async function submitBossAttempt(
       score: graded.correctCount,
       passed: graded.passed,
       createdAt: now,
-    }),
-    ctx.db
+    });
+    await tx
       .update(adventure)
       .set({ lastPlayedAt: now })
-      .where(eq(adventure.id, adventureId)),
-  ];
-  if (graded.passed) {
-    statements.push(
-      ctx.db.insert(bossPartCompletion).values({
-        id: randomUUID(),
-        adventureId,
-        part: "knowledge",
-        reflection: null,
-        completedAt: now,
-      }),
-    );
-  }
-  const written = await writeBatch(ctx, adventureId, "knowledge", statements);
+      .where(eq(adventure.id, adventureId));
+    if (!graded.passed) return null;
+    await tx.insert(bossPartCompletion).values({
+      id: randomUUID(),
+      adventureId,
+      part: "knowledge",
+      reflection: null,
+      completedAt: now,
+    });
+    // Inside the same transaction and lock, so the part recorded last decides.
+    return progressionAfterPart(tx, ctx.learner.id, adventureId, "knowledge");
+  });
   if (!written.ok) return written;
-
-  const progression = graded.passed
-    ? await progressionAfterPart(ctx, adventureId, "knowledge")
-    : null;
-  return ok({ attemptId, passed: graded.passed, feedback, progression });
+  return ok({
+    attemptId,
+    passed: graded.passed,
+    feedback,
+    progression: written.value,
+  });
 }
 
 // ------------------------------------------------------- completeCapstone
@@ -460,29 +483,28 @@ export async function completeCapstone(
   const playable = checkPlayable(owned, "capstone");
   if (!playable.ok) return playable;
   // There is nothing to complete until the Boss Quest's content exists.
-  const version = await loadCurrentVersion(ctx.db, owned.adventureId);
+  const version = await ctx.tx((tx) => loadCurrentVersion(tx, owned.adventureId));
   if (!version || owned.boss.capstoneTask.trim() === "") {
     return fail("not_found", "Boss Quest content not found.");
   }
 
   const now = (ctx.now ?? (() => new Date()))();
-  const written = await writeBatch(ctx, adventureId, "capstone", [
-    ctx.db.insert(bossPartCompletion).values({
+  const written = await writeInTransaction(ctx, adventureId, "capstone", async (tx) => {
+    await tx.insert(bossPartCompletion).values({
       id: randomUUID(),
       adventureId,
       part: "capstone",
       reflection: reflection?.trim() ? reflection : null,
       completedAt: now,
-    }),
-    ctx.db
+    });
+    await tx
       .update(adventure)
       .set({ lastPlayedAt: now })
-      .where(eq(adventure.id, adventureId)),
-  ]);
-  if (!written.ok) return written;
-  return ok({
-    progression: await progressionAfterPart(ctx, adventureId, "capstone"),
+      .where(eq(adventure.id, adventureId));
+    return progressionAfterPart(tx, ctx.learner.id, adventureId, "capstone");
   });
+  if (!written.ok) return written;
+  return ok({ progression: written.value });
 }
 
 // ------------------------------------------------ getBossCompletedResults
@@ -501,18 +523,20 @@ export async function getBossCompletedResults(
   if (!owned) return fail("not_found", "Boss Quest not found.");
   if (!owned.data.bossParts.has("knowledge")) return ok(null);
 
-  const [row] = await ctx.db
-    .select({ attempt: bossAttempt, version: bossQuestVersion })
-    .from(bossAttempt)
-    .innerJoin(
-      bossQuestVersion,
-      eq(bossAttempt.bossQuestVersionId, bossQuestVersion.id),
-    )
-    .where(
-      and(eq(bossAttempt.adventureId, owned.adventureId), eq(bossAttempt.passed, true)),
-    )
-    .orderBy(bossAttempt.createdAt, bossAttempt.id)
-    .limit(1);
+  const [row] = await ctx.tx((tx) =>
+    tx
+      .select({ attempt: bossAttempt, version: bossQuestVersion })
+      .from(bossAttempt)
+      .innerJoin(
+        bossQuestVersion,
+        eq(bossAttempt.bossQuestVersionId, bossQuestVersion.id),
+      )
+      .where(
+        and(eq(bossAttempt.adventureId, owned.adventureId), eq(bossAttempt.passed, true)),
+      )
+      .orderBy(bossAttempt.createdAt, bossAttempt.id)
+      .limit(1),
+  );
   return ok(row ? reviewOf(row.attempt, questionsOf(row.version)) : null);
 }
 
@@ -527,15 +551,17 @@ export async function getBossAttemptHistory(
   const owned = await loadOwnedBoss(ctx, parsed.value.adventureId);
   if (!owned) return fail("not_found", "Boss Quest not found.");
 
-  const rows = await ctx.db
-    .select({ attempt: bossAttempt, version: bossQuestVersion })
-    .from(bossAttempt)
-    .innerJoin(
-      bossQuestVersion,
-      eq(bossAttempt.bossQuestVersionId, bossQuestVersion.id),
-    )
-    .where(eq(bossAttempt.adventureId, owned.adventureId))
-    .orderBy(desc(bossAttempt.createdAt), desc(bossAttempt.id));
+  const rows = await ctx.tx((tx) =>
+    tx
+      .select({ attempt: bossAttempt, version: bossQuestVersion })
+      .from(bossAttempt)
+      .innerJoin(
+        bossQuestVersion,
+        eq(bossAttempt.bossQuestVersionId, bossQuestVersion.id),
+      )
+      .where(eq(bossAttempt.adventureId, owned.adventureId))
+      .orderBy(desc(bossAttempt.createdAt), desc(bossAttempt.id)),
+  );
 
   return ok(
     rows.map(({ attempt: a, version }) => ({

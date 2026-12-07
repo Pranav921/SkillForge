@@ -68,19 +68,22 @@ export async function getDashboard(
   const parsed = parseInput(noInput, input);
   if (!parsed.ok) return parsed;
 
-  const rows = await ctx.db
-    .select()
-    .from(adventure)
-    .where(eq(adventure.learnerId, ctx.learner.id))
-    .orderBy(desc(adventure.lastPlayedAt), desc(adventure.createdAt));
-  const ids = rows.map((r) => r.id);
-  const data = await loadProgressData(ctx.db, ids);
-  const skillNames = ids.length
-    ? await ctx.db
-        .select({ id: skill.id, name: skill.name })
-        .from(skill)
-        .where(inArray(skill.adventureId, ids))
-    : [];
+  const { rows, data, skillNames } = await ctx.tx(async (tx) => {
+    const rows = await tx
+      .select()
+      .from(adventure)
+      .where(eq(adventure.learnerId, ctx.learner.id))
+      .orderBy(desc(adventure.lastPlayedAt), desc(adventure.createdAt));
+    const ids = rows.map((r) => r.id);
+    const data = await loadProgressData(tx, ids);
+    const skillNames = ids.length
+      ? await tx
+          .select({ id: skill.id, name: skill.name })
+          .from(skill)
+          .where(inArray(skill.adventureId, ids))
+      : [];
+    return { rows, data, skillNames };
+  });
   const names = new Map(skillNames.map((s) => [s.id, s.name]));
   const inputs = rows.map((r) => toProgressionInput(data.get(r.id)!));
   const xp = totalXp(inputs);
@@ -169,27 +172,31 @@ export async function getAdventure(
   if (!parsed.ok) return parsed;
   const { adventureId } = parsed.value;
 
-  const [row] = await ctx.db
-    .select()
-    .from(adventure)
-    .where(
-      and(
-        eq(adventure.id, adventureId),
-        eq(adventure.learnerId, ctx.learner.id),
-      ),
-    );
-  if (!row) return fail("not_found", "Adventure not found.");
-
-  const skillRows = await ctx.db
-    .select()
-    .from(skill)
-    .where(eq(skill.adventureId, row.id))
-    .orderBy(skill.position);
-  const [boss] = await ctx.db
-    .select()
-    .from(bossQuest)
-    .where(eq(bossQuest.adventureId, row.id));
-  const data = (await loadProgressData(ctx.db, [row.id])).get(row.id)!;
+  const loaded = await ctx.tx(async (tx) => {
+    const [row] = await tx
+      .select()
+      .from(adventure)
+      .where(
+        and(
+          eq(adventure.id, adventureId),
+          eq(adventure.learnerId, ctx.learner.id),
+        ),
+      );
+    if (!row) return null;
+    const skillRows = await tx
+      .select()
+      .from(skill)
+      .where(eq(skill.adventureId, row.id))
+      .orderBy(skill.position);
+    const [boss] = await tx
+      .select()
+      .from(bossQuest)
+      .where(eq(bossQuest.adventureId, row.id));
+    const data = (await loadProgressData(tx, [row.id])).get(row.id)!;
+    return { row, skillRows, boss, data };
+  });
+  if (!loaded) return fail("not_found", "Adventure not found.");
+  const { row, skillRows, boss, data } = loaded;
   const progression = toProgressionInput(data);
   const states = skillStates(progression);
   const prereqs = new Map(data.skills.map((s) => [s.id, s.prerequisites]));

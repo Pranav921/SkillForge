@@ -2,6 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { MAX_DESCRIPTION_LENGTH, MAX_NAME_LENGTH, nameProblem } from "@/domain/limits";
 import { levelForXp, totalXp } from "@/domain/progression";
+import type { Tx } from "../db/client";
 import { adventure, skill } from "../db/schema";
 import { loadProgressData, toProgressionInput } from "./progress-data";
 import {
@@ -38,29 +39,31 @@ export async function renameAdventure(
   const problem = nameProblem(name);
   if (problem) return fail("invalid_input", problem);
 
-  const owned = await ctx.db
-    .select({ id: adventure.id, name: adventure.name })
-    .from(adventure)
-    .where(eq(adventure.learnerId, ctx.learner.id));
-  const target = owned.find((a) => a.id === adventureId);
-  if (!target) return fail("not_found", "Adventure not found.");
-  // Its own name, in any capitalisation, is always allowed.
-  if (
-    !sameName(target.name, name) &&
-    owned.some((a) => a.id !== adventureId && sameName(a.name, name))
-  ) {
-    return fail("invalid_input", "Another Adventure already has this name.");
-  }
+  return ctx.tx(async (tx) => {
+    const owned = await tx
+      .select({ id: adventure.id, name: adventure.name })
+      .from(adventure)
+      .where(eq(adventure.learnerId, ctx.learner.id));
+    const target = owned.find((a) => a.id === adventureId);
+    if (!target) return fail("not_found", "Adventure not found.");
+    // Its own name, in any capitalisation, is always allowed.
+    if (
+      !sameName(target.name, name) &&
+      owned.some((a) => a.id !== adventureId && sameName(a.name, name))
+    ) {
+      return fail("invalid_input", "Another Adventure already has this name.");
+    }
 
-  const updated = await ctx.db
-    .update(adventure)
-    .set({ name })
-    .where(
-      and(eq(adventure.id, adventureId), eq(adventure.learnerId, ctx.learner.id)),
-    )
-    .returning({ id: adventure.id });
-  if (updated.length === 0) return fail("not_found", "Adventure not found.");
-  return ok({ name });
+    const updated = await tx
+      .update(adventure)
+      .set({ name })
+      .where(
+        and(eq(adventure.id, adventureId), eq(adventure.learnerId, ctx.learner.id)),
+      )
+      .returning({ id: adventure.id });
+    if (updated.length === 0) return fail("not_found", "Adventure not found.");
+    return ok({ name });
+  });
 }
 
 const editSkillInput = z.strictObject({
@@ -80,21 +83,23 @@ export async function editSkill(
   if (!parsed.ok) return parsed;
   const { skillId, adventureId, name, description } = parsed.value;
 
-  const [owned] = await ctx.db
-    .select({ id: skill.id })
-    .from(skill)
-    .innerJoin(adventure, eq(skill.adventureId, adventure.id))
-    .where(
-      and(
-        eq(skill.id, skillId),
-        eq(adventure.learnerId, ctx.learner.id),
-        adventureId === undefined ? undefined : eq(skill.adventureId, adventureId),
-      ),
-    );
-  if (!owned) return fail("not_found", "Skill not found.");
+  return ctx.tx(async (tx) => {
+    const [owned] = await tx
+      .select({ id: skill.id })
+      .from(skill)
+      .innerJoin(adventure, eq(skill.adventureId, adventure.id))
+      .where(
+        and(
+          eq(skill.id, skillId),
+          eq(adventure.learnerId, ctx.learner.id),
+          adventureId === undefined ? undefined : eq(skill.adventureId, adventureId),
+        ),
+      );
+    if (!owned) return fail("not_found", "Skill not found.");
 
-  await ctx.db.update(skill).set({ name, description }).where(eq(skill.id, skillId));
-  return ok({ name, description });
+    await tx.update(skill).set({ name, description }).where(eq(skill.id, skillId));
+    return ok({ name, description });
+  });
 }
 
 export interface DeletionPreview {
@@ -109,18 +114,19 @@ export interface DeletionPreview {
 
 /** The Learner's other Adventures are untouched; only this one's XP is removed. */
 async function previewFor(
-  ctx: UseCaseContext,
+  tx: Tx,
+  learnerId: string,
   adventureId: string,
 ): Promise<DeletionPreview | null> {
-  const rows = await ctx.db
+  const rows = await tx
     .select({ id: adventure.id, name: adventure.name })
     .from(adventure)
-    .where(eq(adventure.learnerId, ctx.learner.id));
+    .where(eq(adventure.learnerId, learnerId));
   const target = rows.find((r) => r.id === adventureId);
   if (!target) return null;
 
   const data = await loadProgressData(
-    ctx.db,
+    tx,
     rows.map((r) => r.id),
   );
   const before = totalXp(rows.map((r) => toProgressionInput(data.get(r.id)!)));
@@ -145,7 +151,9 @@ export async function previewAdventureDeletion(
 ): Promise<Result<DeletionPreview>> {
   const parsed = parseInput(previewInput, input);
   if (!parsed.ok) return parsed;
-  const preview = await previewFor(ctx, parsed.value.adventureId);
+  const preview = await ctx.tx((tx) =>
+    previewFor(tx, ctx.learner.id, parsed.value.adventureId),
+  );
   if (!preview) return fail("not_found", "Adventure not found.");
   return ok(preview);
 }
@@ -169,13 +177,15 @@ export async function deleteAdventure(
   if (!parsed.ok) return parsed;
   const { adventureId } = parsed.value;
 
-  const preview = await previewFor(ctx, adventureId);
-  if (!preview) return fail("not_found", "Adventure not found.");
+  return ctx.tx(async (tx) => {
+    const preview = await previewFor(tx, ctx.learner.id, adventureId);
+    if (!preview) return fail("not_found", "Adventure not found.");
 
-  await ctx.db
-    .delete(adventure)
-    .where(
-      and(eq(adventure.id, adventureId), eq(adventure.learnerId, ctx.learner.id)),
-    );
-  return ok(preview);
+    await tx
+      .delete(adventure)
+      .where(
+        and(eq(adventure.id, adventureId), eq(adventure.learnerId, ctx.learner.id)),
+      );
+    return ok(preview);
+  });
 }

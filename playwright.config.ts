@@ -1,7 +1,27 @@
 import { defineConfig, devices } from "@playwright/test";
 
+import {
+  APP_ROLE,
+  DEFAULT_TEST_ADMIN_URL,
+  TEST_APP_ROLE_PASSWORD,
+  urlForDatabase,
+  urlForRole,
+} from "./src/test-setup/pg-config";
+
 const PORT = 3100;
 const AI_PORT = 3101;
+
+// Each server has its own PostgreSQL database (created by e2e/reset-db.mjs) and
+// connects as the least-privileged `skillforge_app` role, with the local-only
+// password every local run shares.
+const appUrlFor = (database: string) =>
+  urlForRole(
+    urlForDatabase(process.env.SKILLFORGE_TEST_DATABASE_ADMIN_URL || DEFAULT_TEST_ADMIN_URL, database),
+    APP_ROLE,
+    TEST_APP_ROLE_PASSWORD,
+  );
+export const E2E_DATABASE_URL = appUrlFor("skillforge_e2e");
+export const E2E_AI_DATABASE_URL = appUrlFor("skillforge_e2e_ai");
 
 // Next.js fills any variable that is absent from the process environment from
 // the owner's .env.local. So both servers set every setting, empty unless the
@@ -61,7 +81,7 @@ export default defineConfig({
       // The development server is used because production builds refuse the
       // test-only `fixture` AI provider.
       // The reset script deletes the tests' own database file first.
-      command: `node e2e/reset-db.mjs data/e2e.db && npm run dev -- --port ${PORT}`,
+      command: `node e2e/reset-db.mjs skillforge_e2e && npm run dev -- --port ${PORT}`,
       // The home page reads the database, so waiting for it also waits for the
       // first compile and for the database to be created and migrated.
       url: `http://127.0.0.1:${PORT}`,
@@ -72,7 +92,7 @@ export default defineConfig({
         SKILLFORGE_AI_PROVIDER: "none",
         // Lets the earlier browser tests keep starting the sample tree.
         SKILLFORGE_OFFER_SAMPLE: "1",
-        SKILLFORGE_DATABASE_URL: "file:./data/e2e.db",
+        SKILLFORGE_DATABASE_URL: E2E_DATABASE_URL,
         // Its own build folder (Next.js allows one `next dev` per folder), so the
         // tests can run beside a manual `npm run dev`.
         SKILLFORGE_DIST_DIR: ".next-e2e",
@@ -81,7 +101,7 @@ export default defineConfig({
       },
     },
     {
-      command: `node e2e/reset-db.mjs data/e2e-ai.db && npm run dev -- --port ${AI_PORT}`,
+      command: `node e2e/reset-db.mjs skillforge_e2e_ai && npm run dev -- --port ${AI_PORT}`,
       url: `http://127.0.0.1:${AI_PORT}`,
       reuseExistingServer: false,
       timeout: 180_000,
@@ -91,7 +111,7 @@ export default defineConfig({
         // The fixture provider is honoured only with this test flag.
         SKILLFORGE_AI_FIXTURE_ENABLED: "1",
         SKILLFORGE_AI_DAILY_CAP: "500",
-        SKILLFORGE_DATABASE_URL: "file:./data/e2e-ai.db",
+        SKILLFORGE_DATABASE_URL: E2E_AI_DATABASE_URL,
         SKILLFORGE_DIST_DIR: ".next-e2e-ai",
         SKILLFORGE_DEV_CACHE: "off",
       },

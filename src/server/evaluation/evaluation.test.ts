@@ -42,7 +42,7 @@ afterAll(async () => {
   for (const d of dirs) await removeDir(d);
 });
 beforeEach(async () => {
-  await t.db.run(sql`DELETE FROM ai_call_counter`);
+  await t.db.execute(sql`DELETE FROM ai_call_counter`);
 });
 
 function runtimeFor(env: Record<string, string>, makeModel = createFixtureModel): AiRuntime {

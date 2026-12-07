@@ -1,12 +1,17 @@
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { createClient } from "@libsql/client";
 import { sql } from "drizzle-orm";
+import postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { aiCallCounter, aiUsage } from "../db/schema";
-import { createTestDatabase, makeTempDir, removeDir, type TestDatabase } from "../test-support";
+import {
+  createEmptyPgDatabase,
+  createTestDatabase,
+  makeTempDir,
+  removeDir,
+  type TestDatabase,
+} from "../test-support";
 
 const SCRIPT = path.join(process.cwd(), "scripts", "ai-usage.mjs");
 const ATTEMPTED_FOOTER =
@@ -25,19 +30,17 @@ afterAll(async () => {
   await removeDir(dir);
 });
 beforeEach(async () => {
-  await t.db.run(sql`DELETE FROM ai_usage`);
-  await t.db.run(sql`DELETE FROM ai_call_counter`);
+  await t.db.execute(sql`DELETE FROM ai_usage`);
+  await t.db.execute(sql`DELETE FROM ai_call_counter`);
 });
 
 /** Runs the script in a temporary folder, so no real `.env.local` is read. */
 function run(url?: string, cwd: string = dir) {
   const env = { ...process.env };
-  delete env.SKILLFORGE_DATABASE_URL;
-  if (url !== undefined) env.SKILLFORGE_DATABASE_URL = url;
+  delete env.SKILLFORGE_DATABASE_ADMIN_URL;
+  if (url !== undefined) env.SKILLFORGE_DATABASE_ADMIN_URL = url;
   return spawnSync(process.execPath, [SCRIPT], { cwd, env, encoding: "utf8" });
 }
-
-const fileUrl = (file: string) => `file:${file.replace(/\\/g, "/")}`;
 
 let nextId = 0;
 function row(at: string, input: number | null, output: number | null, cost: number | null) {
@@ -68,7 +71,7 @@ describe("npm run ai:usage", () => {
       row("2026-11-29T11:00:00Z", null, null, null),
       row("2026-11-30T09:00:00Z", null, null, null),
     ]);
-    const r = run(t.url);
+    const r = run(t.pg.adminUrl);
     expect(r.status).toBe(0);
     expect(columns(r.stdout, "2026-11-28")).toEqual([
       "2026-11-28", "2", "1,500", "2,100", "$0.0240",
@@ -88,7 +91,7 @@ describe("npm run ai:usage", () => {
       new Date(Date.UTC(2026, 0, 1 + i * 3)).toISOString(),
     );
     await t.db.insert(aiUsage).values(days.map((d) => row(d, 1, 2, 0.5)));
-    const r = run(t.url);
+    const r = run(t.pg.adminUrl);
     expect(r.stdout).not.toContain(days[0].slice(0, 10));
     for (const d of days.slice(1)) expect(r.stdout).toContain(d.slice(0, 10));
     expect(r.stdout).toMatch(/Total\s+30\s+30\s+60\s+\$15\.0000/);
@@ -104,7 +107,7 @@ describe("npm run ai:usage", () => {
       // Every call that day failed or was cancelled, so none is recorded.
       { day: "2026-11-29", calls: 3 },
     ]);
-    const r = run(t.url);
+    const r = run(t.pg.adminUrl);
     expect(r.status).toBe(0);
     expect(r.stdout).toMatch(/Day\s+Attempted\s+Calls\s+Input tokens/);
     expect(columns(r.stdout, "2026-11-28")).toEqual([
@@ -121,49 +124,58 @@ describe("npm run ai:usage", () => {
   });
 
   it("says when no call is recorded", () => {
-    const r = run(t.url);
+    const r = run(t.pg.adminUrl);
     expect(r.status).toBe(0);
     expect(r.stdout).toContain("No AI calls are recorded yet.");
     expect(r.stdout).toContain(FOOTER);
   });
 
-  it("reports a missing database without creating it", () => {
-    const missing = path.join(dir, "none", "missing.db");
-    const r = run(fileUrl(missing));
-    expect(r.status).toBe(0);
-    expect(r.stdout).toContain("No database found");
-    expect(existsSync(path.dirname(missing))).toBe(false);
-  });
-
-  it("uses data/skillforge.db when nothing is configured", () => {
+  it("reports an unconfigured database without connecting anywhere", () => {
+    // Replaces "a missing database file" and "the default data/skillforge.db".
     const r = run();
     expect(r.status).toBe(0);
-    expect(r.stdout).toContain("No database found at ./data/skillforge.db");
-    expect(existsSync(path.join(dir, "data"))).toBe(false);
+    expect(r.stdout).toContain("SKILLFORGE_DATABASE_ADMIN_URL is not set");
   });
 
   it("reads the database URL from .env.local", async () => {
     await t.db.insert(aiUsage).values(row("2026-11-27T10:00:00Z", 7, 8, 0.1));
     const cwd = path.join(dir, "with-env");
     await mkdir(cwd, { recursive: true });
-    await writeFile(path.join(cwd, ".env.local"), `SKILLFORGE_DATABASE_URL="${t.url}"\n`);
+    await writeFile(
+      path.join(cwd, ".env.local"),
+      `SKILLFORGE_DATABASE_ADMIN_URL="${t.pg.adminUrl}"\n`,
+    );
     const r = run(undefined, cwd);
     expect(r.status).toBe(0);
     expect(r.stdout).toContain("2026-11-27");
   });
 
   it("reports a missing table without creating or migrating anything", async () => {
-    const url = fileUrl(path.join(dir, "old.db"));
-    const client = createClient({ url });
+    const empty = await createEmptyPgDatabase();
     try {
-      await client.execute("CREATE TABLE other (id integer)");
-      const r = run(url);
+      const r = run(empty.adminUrl);
       expect(r.status).toBe(0);
       expect(r.stdout).toContain("no AI usage table yet");
-      const tables = await client.execute("SELECT name FROM sqlite_master WHERE type = 'table'");
-      expect(tables.rows.map((x) => String(x.name))).toEqual(["other"]);
+      // Nothing was created or migrated: the database still has no tables.
+      const owner = postgres(empty.adminUrl, { max: 1, onnotice: () => undefined });
+      try {
+        const tables = await owner`
+          SELECT table_schema, table_name FROM information_schema.tables
+          WHERE table_schema NOT IN ('pg_catalog', 'information_schema')`;
+        expect(tables.map((x) => `${x.table_schema}.${x.table_name}`)).toEqual([]);
+      } finally {
+        await owner.end({ timeout: 5 });
+      }
     } finally {
-      client.close();
+      await empty.cleanup();
     }
+  });
+
+  it("prints no URL or password when the database cannot be reached", () => {
+    const url = "postgres://someone:hunter2-secret@127.0.0.1:1/nope";
+    const r = run(url);
+    expect(r.status).toBe(1);
+    expect(r.stdout + r.stderr).not.toContain("hunter2-secret");
+    expect(r.stdout + r.stderr).not.toContain("127.0.0.1");
   });
 });

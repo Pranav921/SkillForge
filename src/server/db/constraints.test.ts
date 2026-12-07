@@ -40,31 +40,31 @@ async function newAdventure() {
 }
 
 describe("database constraints", () => {
+  const orphan = () =>
+    t.db.insert(adventure).values({
+      id: `orphan-${Math.random()}`,
+      learnerId: "no-such-learner",
+      name: "x",
+      goal: "x",
+      startingDifficulty: "Beginner",
+      source: "generated",
+      createdAt: new Date(),
+      lastPlayedAt: new Date(),
+    });
+
+  // PostgreSQL always enforces foreign keys; the SQLite "PRAGMA foreign_keys"
+  // checks became checks of the behaviour itself.
   it("enforces foreign keys", async () => {
-    const pragma = await t.client.execute("PRAGMA foreign_keys");
-    expect(Number(pragma.rows[0].foreign_keys)).toBe(1);
-    await expect(
-      t.db.insert(adventure).values({
-        id: "orphan",
-        learnerId: "no-such-learner",
-        name: "x",
-        goal: "x",
-        startingDifficulty: "Beginner",
-        source: "generated",
-        createdAt: new Date(),
-        lastPlayedAt: new Date(),
-      }),
-    ).rejects.toThrow();
+    await expect(orphan()).rejects.toThrow();
   });
 
-  it("keeps foreign keys on after many concurrent statements", async () => {
+  it("keeps enforcing foreign keys after many concurrent statements", async () => {
     await Promise.all(
       Array.from({ length: 20 }, () =>
-        t.db.select().from(learner).where(eq(learner.id, "local")),
+        ctx.tx((tx) => tx.select().from(learner).where(eq(learner.id, "local"))),
       ),
     );
-    const pragma = await t.client.execute("PRAGMA foreign_keys");
-    expect(Number(pragma.rows[0].foreign_keys)).toBe(1);
+    await expect(orphan()).rejects.toThrow();
   });
 
   it("allows at most one Completion per Skill", async () => {

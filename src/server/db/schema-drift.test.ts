@@ -1,20 +1,12 @@
-import path from "node:path";
 import { is } from "drizzle-orm";
-import { SQLiteTable, getTableConfig } from "drizzle-orm/sqlite-core";
+import { PgTable, getTableConfig } from "drizzle-orm/pg-core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import {
-  createTestDatabase,
-  makeTempDir,
-  removeDir,
-  type TestDatabase,
-} from "../test-support";
-import { openDatabase } from "./client";
-import { runMigrations } from "./migrate";
+import { runPgMigrations } from "../../../scripts/lib/pg-migrate.mjs";
+import { createTestDatabase, type TestDatabase } from "../test-support";
+import { DATABASE_NOT_CONFIGURED, databaseUrl, openDatabase } from "./client";
 import * as schema from "./schema";
 
-const tables = Object.values(schema).filter((v) =>
-  is(v, SQLiteTable),
-) as SQLiteTable[];
+const tables = Object.values(schema).filter((v) => is(v, PgTable)) as PgTable[];
 
 describe("migrations and schema", () => {
   let t: TestDatabase;
@@ -25,7 +17,7 @@ describe("migrations and schema", () => {
     await t.cleanup();
   });
 
-  it("covers every conceptual table", () => {
+  it("covers every conceptual table, in the skillforge schema", () => {
     expect(tables.map((x) => getTableConfig(x).name).sort()).toEqual(
       [
         "adventure",
@@ -44,28 +36,51 @@ describe("migrations and schema", () => {
         "skill",
       ].sort(),
     );
+    for (const table of tables) expect(getTableConfig(table).schema).toBe("skillforge");
   });
 
-  it("creates tables and columns that match the Drizzle schema", async () => {
-    const client = t.client;
-    const found = await client.execute(
-      "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name <> '_migration'",
-    );
-    expect(found.rows.map((r) => String(r.name)).sort()).toEqual(
+  it("creates tables, columns, keys and foreign keys that match the Drizzle schema", async () => {
+    const found = await t.pg.admin`
+      SELECT table_name AS name FROM information_schema.tables
+      WHERE table_schema = 'skillforge' AND table_name <> '_migration'`;
+    expect(found.map((r) => String(r.name)).sort()).toEqual(
       tables.map((x) => getTableConfig(x).name).sort(),
     );
 
+    const primaryKeys = await t.pg.admin`
+      SELECT kcu.table_name AS tbl, kcu.column_name AS col
+      FROM information_schema.table_constraints tc
+      JOIN information_schema.key_column_usage kcu
+        ON kcu.constraint_name = tc.constraint_name AND kcu.table_schema = tc.table_schema
+      WHERE tc.table_schema = 'skillforge' AND tc.constraint_type = 'PRIMARY KEY'`;
+    const foreignKeys = await t.pg.admin`
+      SELECT cl.relname AS tbl, a.attname AS col, fcl.relname AS ftbl, fa.attname AS fcol,
+        c.confdeltype AS del
+      FROM pg_constraint c
+      JOIN pg_class cl ON cl.oid = c.conrelid
+      JOIN pg_namespace n ON n.oid = cl.relnamespace
+      JOIN pg_class fcl ON fcl.oid = c.confrelid
+      JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = c.conkey[1]
+      JOIN pg_attribute fa ON fa.attrelid = c.confrelid AND fa.attnum = c.confkey[1]
+      WHERE c.contype = 'f' AND n.nspname = 'skillforge'`;
+
     for (const table of tables) {
       const config = getTableConfig(table);
-      const compositePk = new Set(
-        config.primaryKeys.flatMap((pk) => pk.columns.map((c) => c.name)),
+      const info = await t.pg.admin`
+        SELECT column_name AS name, data_type AS type, is_nullable = 'NO' AS "notNull"
+        FROM information_schema.columns
+        WHERE table_schema = 'skillforge' AND table_name = ${config.name}`;
+      const pk = new Set(
+        primaryKeys.filter((r) => r.tbl === config.name).map((r) => String(r.col)),
       );
-      const info = await client.execute(`PRAGMA table_info('${config.name}')`);
-      const actual = info.rows.map((r) => ({
+      const compositePk = new Set(
+        config.primaryKeys.flatMap((k) => k.columns.map((c) => c.name)),
+      );
+      const actual = info.map((r) => ({
         name: String(r.name),
         type: String(r.type).toLowerCase(),
-        notNull: Number(r.notnull) === 1,
-        primary: Number(r.pk) > 0,
+        notNull: Boolean(r.notNull),
+        primary: pk.has(String(r.name)),
       }));
       const expected = config.columns.map((c) => ({
         name: c.name,
@@ -73,11 +88,21 @@ describe("migrations and schema", () => {
         notNull: c.notNull,
         primary: c.primary || compositePk.has(c.name),
       }));
-      const byName = (a: { name: string }, b: { name: string }) =>
-        a.name.localeCompare(b.name);
-      expect(actual.sort(byName), `table ${config.name}`).toEqual(
-        expected.sort(byName),
-      );
+      const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
+      expect(actual.sort(byName), `table ${config.name}`).toEqual(expected.sort(byName));
+
+      const actualFks = foreignKeys
+        .filter((r) => r.tbl === config.name)
+        .map((r) => `${r.col}->${r.ftbl}.${r.fcol}:${r.del}`)
+        .sort();
+      const expectedFks = config.foreignKeys
+        .map((fk) => {
+          const ref = fk.reference();
+          const del = fk.onDelete === "cascade" ? "c" : fk.onDelete === "set null" ? "n" : "a";
+          return `${ref.columns[0].name}->${getTableConfig(ref.foreignTable).name}.${ref.foreignColumns[0].name}:${del}`;
+        })
+        .sort();
+      expect(actualFks, `foreign keys of ${config.name}`).toEqual(expectedFks);
     }
   });
 
@@ -90,32 +115,51 @@ describe("migrations and schema", () => {
   });
 
   it("records applied migrations and never re-runs them", async () => {
-    const client = t.client;
-    const recorded = await client.execute("SELECT name FROM _migration");
-    expect(recorded.rows.map((r) => String(r.name))).toEqual([
-      "0001_initial.sql",
-      "0002_boss_attempt.sql",
-      "0003_ai_usage.sql",
+    const recorded = await t.pg.admin`SELECT name FROM skillforge._migration ORDER BY name`;
+    expect(recorded.map((r) => String(r.name))).toEqual([
+      "0001_baseline.sql",
+      "0002_rls_policy_performance.sql",
     ]);
-    expect(await runMigrations(client)).toEqual([]);
+    expect(await runPgMigrations(t.pg.adminUrl)).toEqual([]);
   });
 
-  it("creates and migrates a missing database on first use", async () => {
-    const dir = await makeTempDir();
+  // Replace the SQLite tests "creates and migrates a missing database on first
+  // use" and "refuses non-file database URLs": nothing is migrated at runtime.
+  it("never migrates or even connects when the app opens its database", async () => {
+    const sessions = async () => {
+      const [row] = await t.pg.admin`
+        SELECT count(*)::int AS n FROM pg_stat_activity
+        WHERE datname = current_database() AND usename = 'skillforge_app'`;
+      return Number(row.n);
+    };
+    const tableCount = async () => {
+      const [row] = await t.pg.admin`
+        SELECT count(*)::int AS n FROM information_schema.tables
+        WHERE table_schema NOT IN ('pg_catalog', 'information_schema')`;
+      return Number(row.n);
+    };
+    const sessionsBefore = await sessions();
+    const tablesBefore = await tableCount();
+    const database = openDatabase(t.pg.appUrl);
     try {
-      const url = `file:${path.join(dir, "nested", "new.db").replace(/\\/g, "/")}`;
-      const database = await openDatabase(url);
-      const rows = await database.client.execute(
-        "SELECT count(*) AS n FROM _migration",
-      );
-      expect(Number(rows.rows[0].n)).toBe(3);
-      database.close();
+      // postgres.js connects on first use only: opening adds no session and no table.
+      expect(await sessions()).toBe(sessionsBefore);
+      expect(await tableCount()).toBe(tablesBefore);
+      await database.client`SELECT 1`;
+      expect(await sessions()).toBeGreaterThan(sessionsBefore);
+      expect(await tableCount()).toBe(tablesBefore);
     } finally {
-      await removeDir(dir);
+      await database.close();
     }
   });
 
-  it("refuses non-file database URLs", async () => {
-    await expect(openDatabase("libsql://example.turso.io")).rejects.toThrow();
+  it("needs SKILLFORGE_DATABASE_URL and names no URL when it is missing", () => {
+    const saved = process.env.SKILLFORGE_DATABASE_URL;
+    delete process.env.SKILLFORGE_DATABASE_URL;
+    try {
+      expect(() => databaseUrl()).toThrow(DATABASE_NOT_CONFIGURED);
+    } finally {
+      if (saved !== undefined) process.env.SKILLFORGE_DATABASE_URL = saved;
+    }
   });
 });

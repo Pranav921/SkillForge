@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import type { BatchItem } from "drizzle-orm/batch";
 import { desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { numberedName } from "@/domain/limits";
@@ -49,11 +48,13 @@ export async function listStarterTrees(
   const parsed = parseInput(noInput, input);
   if (!parsed.ok) return parsed;
 
-  const owned = await ctx.db
-    .select({ id: adventure.id, name: adventure.name, source: adventure.source })
-    .from(adventure)
-    .where(eq(adventure.learnerId, ctx.learner.id))
-    .orderBy(desc(adventure.lastPlayedAt), desc(adventure.createdAt));
+  const owned = await ctx.tx((tx) =>
+    tx
+      .select({ id: adventure.id, name: adventure.name, source: adventure.source })
+      .from(adventure)
+      .where(eq(adventure.learnerId, ctx.learner.id))
+      .orderBy(desc(adventure.lastPlayedAt), desc(adventure.createdAt)),
+  );
 
   const summaries: StarterTreeSummary[] = [];
   for (const loaded of loadAllStarterTrees()) {
@@ -107,18 +108,25 @@ export async function startAdventure(
   const adventureId = randomUUID();
   const skillIds = new Map(tree.outline.skills.map((s) => [s.id, randomUUID()]));
   const boss = tree.outline.bossQuests[0];
-  const owned = await ctx.db
-    .select({ name: adventure.name })
-    .from(adventure)
-    .where(eq(adventure.learnerId, ctx.learner.id));
-  // Copies are told apart by a number in the name.
-  const name = numberedName(
-    title,
-    owned.map((a) => a.name),
+  const prereqs = tree.outline.skills.flatMap((s) =>
+    s.prerequisites.map((p) => ({
+      skillId: skillIds.get(s.id)!,
+      prerequisiteSkillId: skillIds.get(p)!,
+    })),
   );
 
-  const statements: BatchItem<"sqlite">[] = [
-    ctx.db.insert(adventure).values({
+  // One transaction: the whole copy lands or none of it does.
+  await ctx.tx(async (tx) => {
+    const owned = await tx
+      .select({ name: adventure.name })
+      .from(adventure)
+      .where(eq(adventure.learnerId, ctx.learner.id));
+    // Copies are told apart by a number in the name.
+    const name = numberedName(
+      title,
+      owned.map((a) => a.name),
+    );
+    await tx.insert(adventure).values({
       id: adventureId,
       learnerId: ctx.learner.id,
       name,
@@ -128,8 +136,8 @@ export async function startAdventure(
       source: treeId,
       createdAt: now,
       lastPlayedAt: now,
-    }),
-    ctx.db.insert(skill).values(
+    });
+    await tx.insert(skill).values(
       tree.outline.skills.map((s, position) => ({
         id: skillIds.get(s.id)!,
         adventureId,
@@ -141,19 +149,9 @@ export async function startAdventure(
         questType: s.questType as "knowledge" | "practical",
         contentState: "generated" as const,
       })),
-    ),
-  ];
-
-  const prereqs = tree.outline.skills.flatMap((s) =>
-    s.prerequisites.map((p) => ({
-      skillId: skillIds.get(s.id)!,
-      prerequisiteSkillId: skillIds.get(p)!,
-    })),
-  );
-  if (prereqs.length > 0) statements.push(ctx.db.insert(prerequisite).values(prereqs));
-
-  statements.push(
-    ctx.db.insert(lesson).values(
+    );
+    if (prereqs.length > 0) await tx.insert(prerequisite).values(prereqs);
+    await tx.insert(lesson).values(
       tree.outline.skills.map((s) => {
         const l = tree.skills[s.id].lesson;
         return {
@@ -163,8 +161,8 @@ export async function startAdventure(
           links: tree.links?.[s.id] ?? null,
         };
       }),
-    ),
-    ctx.db.insert(questVersion).values(
+    );
+    await tx.insert(questVersion).values(
       tree.outline.skills.map((s) => ({
         id: randomUUID(),
         skillId: skillIds.get(s.id)!,
@@ -173,25 +171,21 @@ export async function startAdventure(
         isCurrent: true,
         createdAt: now,
       })),
-    ),
-    ctx.db.insert(bossQuest).values({
+    );
+    await tx.insert(bossQuest).values({
       adventureId,
       name: boss.name,
       description: boss.description,
       capstoneTask: tree.bossQuest.capstoneTask,
-    }),
-    ctx.db.insert(bossQuestVersion).values({
+    });
+    await tx.insert(bossQuestVersion).values({
       id: randomUUID(),
       adventureId,
       version: 1,
       content: structuredClone({ questions: tree.bossQuest.questions }),
       isCurrent: true,
       createdAt: now,
-    }),
-  );
-
-  await ctx.db.batch(
-    statements as [BatchItem<"sqlite">, ...BatchItem<"sqlite">[]],
-  );
+    });
+  });
   return ok({ adventureId });
 }

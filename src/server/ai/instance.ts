@@ -10,8 +10,8 @@ const globalForAi = globalThis as unknown as {
  * provider comes from configuration only; nothing a request carries can choose it.
  */
 export function getAiRuntime(): Promise<AiRuntime> {
-  globalForAi.skillforgeAiRuntime ??= getDatabase()
-    .then(({ db }) => createAiRuntime({ db }))
+  globalForAi.skillforgeAiRuntime ??= Promise.resolve()
+    .then(() => createAiRuntime({ db: getDatabase().db }))
     .catch((e) => {
       globalForAi.skillforgeAiRuntime = undefined;
       throw e;

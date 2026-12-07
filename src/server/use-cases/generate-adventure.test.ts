@@ -12,7 +12,7 @@ import {
   questVersion,
   skill,
 } from "../db/schema";
-import { createTestDatabase, localContext, type TestDatabase } from "../test-support";
+import { createTestDatabase, localContext, withLearner, type TestDatabase } from "../test-support";
 import { getAdventure } from "./adventures";
 import { generateAdventure, type GenerateAdventureOutcome } from "./generate-adventure";
 import type { UseCaseContext } from "./result";
@@ -30,8 +30,8 @@ afterAll(async () => {
 });
 beforeEach(async () => {
   // Adventures cascade to their Skills, prerequisites and Boss Quest.
-  await t.db.run(sql`DELETE FROM adventure`);
-  await t.db.run(sql`DELETE FROM ai_call_counter`);
+  await t.db.execute(sql`DELETE FROM adventure`);
+  await t.db.execute(sql`DELETE FROM ai_call_counter`);
 });
 
 const logger: AiLogger = { warn: () => undefined };
@@ -67,7 +67,7 @@ async function outcomeOf(
 
 async function savedCounts() {
   const count = async (table: string) =>
-    Number((await t.client.execute(`SELECT COUNT(*) AS n FROM ${table}`)).rows[0].n);
+    Number((await t.db.execute(sql.raw(`SELECT COUNT(*) AS n FROM ${table}`)))[0].n);
   return {
     adventures: await count("adventure"),
     skills: await count("skill"),
@@ -181,7 +181,7 @@ describe("a valid outline", () => {
 
   it("is owned by the Learner in the context, and invisible to another Learner", async () => {
     await t.db.insert(learner).values({ id: "other", createdAt: new Date() });
-    const other: UseCaseContext = { db: t.db, learner: { id: "other", createdAt: new Date() } };
+    const other: UseCaseContext = withLearner(t.db, { id: "other", createdAt: new Date() });
     const result = await run(runtimeFor(), input("valid-tree"), undefined, other);
     if (!result.ok || result.value.status !== "created") throw new Error("Expected created.");
     const { adventureId } = result.value;

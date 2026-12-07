@@ -1,4 +1,4 @@
-import { createClient } from "@libsql/client";
+import { createClient } from "./db";
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import { definesGraphLibrary } from "./graph-library";

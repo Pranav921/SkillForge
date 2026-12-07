@@ -1,4 +1,4 @@
-import { createClient } from "@libsql/client";
+import { createClient } from "./db";
 
 /**
  * Makes an Adventure's tree wide, directly in the browser tests' database: every

@@ -21,7 +21,7 @@ function loadLocalEnv(): void {
 
 it("evaluation", async () => {
   loadLocalEnv();
-  const { db } = await getDatabase();
+  const { db } = getDatabase();
   // Provider, model, prices and the daily cap all come from server configuration.
   const runtime = createAiRuntime({ db });
   const controller = new AbortController();

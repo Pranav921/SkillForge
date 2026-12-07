@@ -5,7 +5,7 @@ import path from "node:path";
 import postgres from "postgres";
 import { afterEach, describe, expect, it } from "vitest";
 import { PG_MIGRATIONS_DIR, runPgMigrations } from "../../../scripts/lib/pg-migrate.mjs";
-import { createEmptyPgDatabase } from "../test-support-pg";
+import { createEmptyPgDatabase } from "../test-support";
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -31,10 +31,13 @@ const committedFiles = async () =>
   (await readdir(PG_MIGRATIONS_DIR)).filter((f) => f.endsWith(".sql")).sort();
 
 describe("PostgreSQL migrations", () => {
-  it("keeps the PostgreSQL files out of the SQLite migrations directory", async () => {
-    const sqlite = await readdir(path.join(process.cwd(), "src", "server", "db", "migrations"));
-    expect(sqlite.filter((f) => f.includes("baseline"))).toEqual([]);
-    expect(await committedFiles()).toEqual(["0001_baseline.sql"]);
+  it("has one migrations directory, holding the baseline and the policy performance migration", async () => {
+    // Replaces the SQLite-era check that the two sets of files stayed apart.
+    expect(path.basename(PG_MIGRATIONS_DIR)).toBe("pg-migrations");
+    expect(await committedFiles()).toEqual([
+      "0001_baseline.sql",
+      "0002_rls_policy_performance.sql",
+    ]);
   });
 
   it("migrates a fresh database, and a second run applies nothing", async () => {

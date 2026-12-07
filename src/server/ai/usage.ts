@@ -33,6 +33,7 @@ export function usageRecorder(options: {
         inputTokens === undefined || outputTokens === undefined
           ? undefined
           : estimateCostUsd(config.settings, model, { inputTokens, outputTokens });
+      // Global accounting: no Learner content, no Learner attribution here.
       await db.insert(aiUsage).values({
         id: randomUUID(),
         createdAt: now(),

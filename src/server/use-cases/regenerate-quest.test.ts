@@ -18,7 +18,7 @@ import {
   questVersion,
   skill,
 } from "../db/schema";
-import { createTestDatabase, localContext, type TestDatabase } from "../test-support";
+import { createTestDatabase, localContext, withLearner, type TestDatabase } from "../test-support";
 import { getAdventure, getDashboard } from "./adventures";
 import { deleteAdventure } from "./editing";
 import { generateAdventure } from "./generate-adventure";
@@ -39,14 +39,14 @@ beforeAll(async () => {
   ctx = { ...(await localContext(t.db)), random: seededRandom(3) };
   const now = new Date();
   await t.db.insert(learner).values({ id: "learner-2", createdAt: now });
-  other = { db: t.db, learner: { id: "learner-2", createdAt: now } };
+  other = withLearner(t.db, { id: "learner-2", createdAt: now });
 });
 afterAll(async () => {
   await t.cleanup();
 });
 beforeEach(async () => {
-  await t.db.run(sql`DELETE FROM adventure`);
-  await t.db.run(sql`DELETE FROM ai_call_counter`);
+  await t.db.execute(sql`DELETE FROM adventure`);
+  await t.db.execute(sql`DELETE FROM ai_call_counter`);
 });
 
 function runtimeFor(env: Record<string, string> = FIXTURE_ENV): AiRuntime {
@@ -580,20 +580,22 @@ describe("deleting the Adventure during a Regeneration", () => {
   it("is not found when the deletion lands just before the save", async () => {
     const runtime = runtimeFor();
     const { adventureId, skillId } = await openedFirstSkill(runtime);
-    const db = new Proxy(t.db, {
-      get(target, property) {
-        if (property === "batch") {
-          return async (statements: Parameters<typeof target.batch>[0]) => {
-            await remove(adventureId);
-            return target.batch(statements);
-          };
+    // PostgreSQL equivalent of intercepting the SQLite batch: after the provider
+    // call, the first transaction is the existence check; the deletion lands
+    // right before the second one, the save.
+    const callsBefore = runtime.fixture!.callCount;
+    let afterCall = 0;
+    const racing: UseCaseContext = {
+      ...ctx,
+      tx: async (fn) => {
+        if (runtime.fixture!.callCount > callsBefore && ++afterCall === 2) {
+          await remove(adventureId);
         }
-        const value = Reflect.get(target, property);
-        return typeof value === "function" ? value.bind(target) : value;
+        return ctx.tx(fn);
       },
-    });
+    };
 
-    const result = await regenerate({ ...ctx, db }, skillId, adventureId, runtime);
+    const result = await regenerate(racing, skillId, adventureId, runtime);
 
     expect(result).toMatchObject({ ok: false, error: { code: "not_found" } });
     expect(await t.db.select().from(questVersion)).toHaveLength(0);

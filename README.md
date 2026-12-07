@@ -84,7 +84,7 @@ NEXT_PUBLIC_SUPABASE_URL=<your project URL>
 NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=<your publishable key>
 ```
 
-Only the publishable key is used; never put a secret key there. Without these settings the app runs, the sign-in page says sign-in isn't configured, and everything else stays closed.
+Signing in uses only the publishable key; never put a secret key there. Account deletion also needs the server-only `SUPABASE_SECRET_KEY` (see Settings). Without the two settings above the app runs, the sign-in page says sign-in isn't configured, and everything else stays closed.
 
 To try the app on your own computer without a Supabase project, use the **test-only** provider, which signs in anyone under any name with no password. Set both lines and run `npm run dev`; it is refused in a production build and on a hosting service.
 
@@ -182,6 +182,7 @@ All settings are environment variables read on the server. Apart from the databa
 | `SKILLFORGE_ALLOWED_HOSTS` | unset | Extra host names the app answers to, comma-separated and without ports, such as a Tailscale MagicDNS name. `localhost` and IP addresses are always allowed, and on Vercel the deployment's own host names. |
 | `NEXT_PUBLIC_SUPABASE_URL` | unset | Your Supabase project URL, for sign-in. |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | unset | The project's publishable key. Never a secret key. |
+| `SUPABASE_SECRET_KEY` | unset | The project's secret key. Server-only and used only for account deletion; never give it a `NEXT_PUBLIC_` name. Without it, deleting an account removes the learning data but not the sign-in account. |
 | `SKILLFORGE_AUTH_PROVIDER` | `supabase` | `supabase`, or `test` for the test-only provider. |
 | `SKILLFORGE_AUTH_TEST_ENABLED` | unset | Must be `1` for the `test` provider, which is also refused in a production build and on a hosting service. |
 | `SKILLFORGE_AI_PROVIDER` | `none` | `none`, `gemini`, `anthropic` or `fixture`. |

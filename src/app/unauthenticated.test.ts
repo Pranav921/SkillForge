@@ -1,7 +1,10 @@
 import { createElement, isValidElement, type ReactElement, type ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as actions from "./actions";
+import { POST as deleteRoute } from "./account/delete/route";
 import AccountPage from "./account/page";
+import HomePage from "./page";
 import * as adventurePage from "./adventures/[adventureId]/page";
 import * as bossPage from "./adventures/[adventureId]/boss/page";
 import * as skillPage from "./adventures/[adventureId]/skills/[skillId]/page";
@@ -114,6 +117,32 @@ describe.each(VISITORS)("a signed-out request with %s", (_name, env, cookie) => 
     expect(await response.json()).toEqual({ error: refused.error });
   });
 
+  it("the account deletion post goes to sign-in", async () => {
+    const origin = "http://127.0.0.1:3000";
+    const response = await deleteRoute(
+      new Request(`${origin}/account/delete`, {
+        method: "POST",
+        headers: {
+          host: "127.0.0.1:3000",
+          origin,
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        body: "confirmation=DELETE",
+      }),
+    );
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toBe("/sign-in?next=%2Faccount");
+  });
+
+  it("shows the public page in place of the Dashboard, with no database read", async () => {
+    const page = HomePage({ params, searchParams: Promise.resolve({}) } as never) as ReactElement;
+
+    const html = renderToStaticMarkup((await renderBoundary(page)) as ReactElement);
+
+    expect(html).toContain('href="/sign-in"');
+    expect(html).not.toContain("Starter Trees");
+  });
+
   /** Renders what a page puts inside its Suspense boundary. */
   function renderBoundary(page: ReactNode): Promise<unknown> {
     const find = (node: ReactNode): ReactElement | undefined => {
@@ -134,7 +163,11 @@ describe.each(VISITORS)("a signed-out request with %s", (_name, env, cookie) => 
     ],
     ["the Boss Quest", () => createElement(bossPage.default, { params } as never), "%2Fboss"],
     ["a Quest", () => createElement(skillPage.default, { params } as never), "%2Fskills%2Fs1"],
-    ["the account", () => createElement(AccountPage), "%2Faccount"],
+    [
+      "the account",
+      () => createElement(AccountPage, { searchParams: Promise.resolve({}) } as never),
+      "%2Faccount",
+    ],
   ];
 
   it.each(PAGES)("%s redirects to sign-in", async (_page, element, end) => {

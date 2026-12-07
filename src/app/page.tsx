@@ -4,6 +4,7 @@ import { ArrowRight, Trophy } from "lucide-react";
 import { Suspense } from "react";
 import { connection } from "next/server";
 import { progressText } from "@/domain/progress-text";
+import { ACCOUNT_DELETED_MESSAGE } from "@/lib/account";
 import { APP_NAME, pageTitle } from "@/lib/app-info";
 import { getAiRuntime } from "@/server/ai/instance";
 import { FAILURE_MESSAGES } from "@/server/ai/pipeline";
@@ -43,22 +44,28 @@ function nextStepText(next: DashboardNextStep): string {
   }
 }
 
-export default function Home() {
+export default function Home({ searchParams }: PageProps<"/">) {
   return (
     <main className="flex flex-1 flex-col gap-8 p-8">
       <Suspense fallback={<p>Loading…</p>}>
-        <HomeBySignIn />
+        <HomeBySignIn searchParams={searchParams} />
       </Suspense>
     </main>
   );
 }
 
 /** The Dashboard for a signed-in Learner; otherwise a short public page. */
-async function HomeBySignIn() {
+async function HomeBySignIn({ searchParams }: { searchParams: PageProps<"/">["searchParams"] }) {
   await connection();
   if (!(await getCurrentUser())) {
+    const deleted = (await searchParams).account === "deleted";
     return (
       <>
+        {deleted && (
+          <p role="status" className="card">
+            {ACCOUNT_DELETED_MESSAGE}
+          </p>
+        )}
         <h1>{APP_NAME}</h1>
         <p className="-mt-4">
           Turn something you want to learn into an Adventure: a Skill Tree of Quests.

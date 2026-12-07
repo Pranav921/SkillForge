@@ -47,11 +47,39 @@ async function readLimited(request: Request, maxBytes: number): Promise<string |
   return Buffer.concat(chunks).toString("utf8");
 }
 
+/** True when the `Origin` header is present and is the app's own. */
+export function isSameOrigin(request: Request): boolean {
+  return request.headers.get("origin") === ownOrigin(request);
+}
+
+/** The answer to a form post: load another page with a GET. */
+export function seeOther(location: string): Response {
+  return new Response(null, { status: 303, headers: { location } });
+}
+
+/** The same checks for a browser's own (urlencoded) form post. */
+export async function guardFormRequest(
+  request: Request,
+): Promise<{ ok: true; form: URLSearchParams } | { ok: false; response: Response }> {
+  if (!isSameOrigin(request)) {
+    return { ok: false, response: new Response("Forbidden", { status: 403 }) };
+  }
+  const type = request.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
+  if (type !== "application/x-www-form-urlencoded") {
+    return { ok: false, response: new Response("Unsupported media type", { status: 415 }) };
+  }
+  const text = await readLimited(request, MAX_REQUEST_BYTES);
+  if (text === undefined) {
+    return { ok: false, response: new Response("Too large", { status: 413 }) };
+  }
+  return { ok: true, form: new URLSearchParams(text) };
+}
+
 export async function guardJsonRequest(
   request: Request,
   maxBytes: number = MAX_REQUEST_BYTES,
 ): Promise<GuardResult> {
-  if (request.headers.get("origin") !== ownOrigin(request)) {
+  if (!isSameOrigin(request)) {
     return reject("forbidden", "Cross-origin requests are not allowed.", 403);
   }
   if (!isJson(request.headers.get("content-type"))) {

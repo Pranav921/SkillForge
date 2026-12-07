@@ -16,6 +16,9 @@ const WARM_UP_ROUTES = [
   "/sign-in",
   "/account",
   "/auth/callback",
+  // POST only, like the generation endpoints below: a GET compiles them.
+  "/auth/sign-out",
+  "/account/delete",
   "/adventures/warm-up",
   "/adventures/warm-up/skills/warm-up",
   "/adventures/warm-up/boss",

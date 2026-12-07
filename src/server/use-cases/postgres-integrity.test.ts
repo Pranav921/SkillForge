@@ -33,6 +33,7 @@ import {
   submitAttempt,
 } from "./knowledge-quest";
 import { completePracticalQuest } from "./practical-quest";
+import { prefetchNextSkill } from "./prefetch-next-skill";
 import { regenerateQuest } from "./regenerate-quest";
 import type { UseCaseContext } from "./result";
 import { startAdventure } from "./starter-trees";
@@ -356,5 +357,51 @@ describe("two Learners", () => {
       expect(r, `use case #${i}`).toMatchObject({ ok: false, error: { code: "not_found" } });
     }
     expect(await snapshot()).toEqual(before);
+  });
+
+  it("prefetch with A's context and B's ids does nothing, and writes for B's own", async () => {
+    let calls = 0;
+    const runtime = createAiRuntime({
+      db: t.appDb,
+      env: { ...FIXTURE_ENV, [ENV.prefetch]: "next-skill" },
+      logger,
+      factories: {
+        ...defaultFactories,
+        fixture: () => {
+          const model = createFixtureModel();
+          const generate = model.doGenerate.bind(model);
+          model.doGenerate = async (options) => {
+            calls += 1;
+            return generate(options);
+          };
+          return model;
+        },
+      },
+    });
+    const made = await generateAdventure(
+      b,
+      { goal: GOAL, startingDifficulty: "Beginner" },
+      { runtime, logger },
+    );
+    if (!made.ok || made.value.status !== "created") throw new Error("Expected created.");
+    const idB = made.value.adventureId;
+    const [first] = await skillsOf(idB);
+    const ids = { skillId: first.id, adventureId: idB };
+    expect((await openSkill(b, ids, { runtime, logger })).ok).toBe(true);
+    const snapshot = async () => ({
+      skills: await skillsOf(idB),
+      lessons: await t.db.select().from(lesson),
+      quests: await t.db.select().from(questVersion),
+    });
+    const before = await snapshot();
+    const callsBefore = calls;
+
+    await prefetchNextSkill(a, ids, { runtime, logger });
+
+    expect(calls).toBe(callsBefore);
+    expect(await snapshot()).toEqual(before);
+    // The same call by B does prefetch, so the silence above was the ownership check.
+    await prefetchNextSkill(b, ids, { runtime, logger });
+    expect(calls).toBe(callsBefore + 1);
   });
 });

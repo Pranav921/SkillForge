@@ -13,7 +13,8 @@ export type UseCaseErrorCode =
   | "quest_superseded"
   | "ai_unavailable"
   | "boss_quest_locked"
-  | "boss_part_completed";
+  | "boss_part_completed"
+  | "account_removal_incomplete";
 
 export interface UseCaseError {
   code: UseCaseErrorCode;

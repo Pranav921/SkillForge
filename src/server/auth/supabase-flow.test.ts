@@ -3,9 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   signInTestUserAction,
   signInWithProviderAction,
-  signOutAction,
 } from "@/app/auth-actions";
 import { GET as callback } from "@/app/auth/callback/route";
+import { POST as signOutRoute } from "@/app/auth/sign-out/route";
 import { proxy } from "@/proxy";
 import { getCurrentUser } from "./session";
 
@@ -248,6 +248,23 @@ describe("/auth/callback", () => {
 });
 
 describe("signing out", () => {
+  const post = (origin: string) =>
+    signOutRoute(
+      new Request("http://127.0.0.1:3000/auth/sign-out", {
+        method: "POST",
+        headers: { host: "127.0.0.1:3000", origin },
+      }),
+    );
+
+  it("refuses a post from another origin and keeps the session", async () => {
+    request.jar.set("sb-x-auth-token.0", { value: "token" });
+
+    expect((await post("http://evil.example")).status).toBe(403);
+
+    expect(supabase.auth.signOut).not.toHaveBeenCalled();
+    expect(request.jar.get("sb-x-auth-token.0")?.value).toBe("token");
+  });
+
   it.each([
     ["succeeds", () => Promise.resolve({ error: null })],
     ["fails", () => Promise.reject(new Error("offline"))],
@@ -255,7 +272,10 @@ describe("signing out", () => {
     supabase.auth.signOut.mockImplementation(signOut);
     request.jar.set("sb-x-auth-token.0", { value: "token" });
 
-    expect(await redirectOf(signOutAction())).toBe("/");
+    const response = await post("http://127.0.0.1:3000");
+
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toBe("/");
 
     expect(supabase.auth.signOut).toHaveBeenCalled();
     expect(request.jar.get("sb-x-auth-token.0")).toMatchObject({

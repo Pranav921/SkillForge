@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Locator, Page } from "@playwright/test";
+import { submitTestSignIn } from "./auth-state";
 import { openZoomedBrowser, openZoomedGraph, saveZoomedScreenshot } from "./browser-zoom";
 import { completeSkills } from "./complete-skills";
 import { deleteAdventure, deleteAdventures } from "./delete-adventures";
@@ -1154,5 +1155,138 @@ test("saves a first-time Learner's journey states for the UI review", async ({ p
   writeFileSync(manifest, `${JSON.stringify({ captures: [...kept, ...captures] }, null, 2)}\n`);
   expect(readdirSync(OUT_DIR)).toEqual(
     expect.arrayContaining([...JOURNEY_STATES.map((state) => `${state}.png`), "manifest.json"]),
+  );
+});
+
+/** Signing in, the header's account control, `/account` and account deletion. */
+const ACCOUNT_STATES = [
+  "sign-in",
+  "sign-in-error",
+  "header-signed-in",
+  "header-account-open",
+  "account",
+  "account-delete-confirm",
+  "account-deleted",
+] as const;
+
+// Declared last: it adds to the folder and manifest too. It signs in as a test
+// user of its own and deletes that account.
+test("saves the sign-in and account states for the UI review", async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.context().clearCookies();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  mkdirSync(OUT_DIR, { recursive: true });
+  const captures: object[] = [];
+
+  async function capture(
+    state: (typeof ACCOUNT_STATES)[number],
+    action: string,
+    result: string,
+    measureMore?: () => Promise<object>,
+  ) {
+    const { width, height } = page.viewportSize()!;
+    const file = width === PHONE.width ? `${state}-375.png` : `${state}.png`;
+    await page.screenshot({ path: path.join(OUT_DIR, file), animations: "disabled" });
+    captures.push({
+      file,
+      state,
+      label: `${state}, ${width}×${height}`,
+      viewport: `${width}x${height}`,
+      journey: JOURNEY,
+      action,
+      // Not `measureScreen`: the signed-out states have no Level or XP.
+      measurements: {
+        horizontalOverflowPx: await page.evaluate(
+          () => document.documentElement.scrollWidth - window.innerWidth,
+        ),
+        visibleH1s: await page.locator("h1").filter({ visible: true }).allInnerTexts(),
+        ...(await measureMore?.()),
+      },
+      result,
+    });
+  }
+
+  /** Where the header's parts are, to show that none wraps onto another. */
+  const headerBoxes = async () => ({
+    header: await page.locator("header").boundingBox(),
+    parts: await page.locator("header .page-width > *").evaluateAll((parts) =>
+      parts.map((part) => {
+        const { x, y, width, height } = part.getBoundingClientRect();
+        return { text: part.textContent, x, y, width, height };
+      }),
+    ),
+  });
+  const focused = async () => ({
+    focused: await page.evaluate(() => document.activeElement?.textContent ?? ""),
+  });
+
+  const google = page.getByRole("button", { name: "Continue with Google" });
+  for (const viewport of [DESKTOP, PHONE]) {
+    await page.setViewportSize(viewport);
+    await page.goto("/sign-in");
+    await expect(google).toBeVisible();
+    await settle(page, page.getByRole("main"));
+    for (let i = 0; i < 10; i++) {
+      await page.keyboard.press("Tab");
+      if (await google.evaluate((el) => el === document.activeElement)) break;
+    }
+    await expect(google).toBeFocused();
+    await capture("sign-in", "Opened /sign-in and tabbed to the first button", "Focused", focused);
+  }
+
+  await page.setViewportSize(DESKTOP);
+  await page.goto("/sign-in?error=callback");
+  await expect(page.getByRole("main").getByRole("alert")).toBeVisible();
+  await settle(page, page.getByRole("main"));
+  await capture("sign-in-error", "Opened /sign-in?error=callback", "Fixed error message shown");
+
+  await page.goto("/sign-in");
+  await submitTestSignIn(page, `evidence-${Date.now().toString(36)}`);
+  await startStarterTree(page, "Python Basics");
+  const control = page.locator("header").getByRole("button", { name: /^Account menu/ });
+  for (const viewport of [DESKTOP, PHONE]) {
+    await page.setViewportSize(viewport);
+    await page.goto("/");
+    await expect(control).toBeVisible();
+    await settle(page, page.getByRole("main"));
+    await capture("header-signed-in", "Opened the Dashboard", "Account control shown", headerBoxes);
+  }
+
+  await page.setViewportSize(DESKTOP);
+  await page.goto("/");
+  await settle(page, page.getByRole("main"));
+  await control.click();
+  await capture("header-account-open", "Clicked the account control", "Panel open", headerBoxes);
+
+  const opener = page.getByRole("button", { name: "Delete account", exact: true });
+  for (const viewport of [DESKTOP, PHONE]) {
+    await page.setViewportSize(viewport);
+    await page.goto("/account");
+    await expect(opener).toBeVisible();
+    await settle(page, page.getByRole("main"));
+    await capture("account", "Opened /account", "Stored data and Delete account shown");
+  }
+
+  await page.setViewportSize(DESKTOP);
+  await opener.click();
+  const dialog = page.getByRole("alertdialog");
+  const confirm = dialog.getByRole("button", { name: "Delete my account" });
+  await expect(confirm).toBeDisabled();
+  await capture("account-delete-confirm", 'Clicked "Delete account"', "Delete button disabled");
+
+  await dialog.getByLabel("Type DELETE to confirm").fill("DELETE");
+  await confirm.click();
+  await page.waitForURL(/\/\?account=deleted$/);
+  await expect(page.getByRole("status")).toBeVisible();
+  await capture("account-deleted", "Confirmed the deletion", "Signed out, confirmation shown");
+
+  const manifest = path.join(OUT_DIR, "manifest.json");
+  const earlier: { state: string }[] = existsSync(manifest)
+    ? JSON.parse(readFileSync(manifest, "utf8")).captures
+    : [];
+  const kept = earlier.filter((e) => !(ACCOUNT_STATES as readonly string[]).includes(e.state));
+  writeFileSync(manifest, `${JSON.stringify({ captures: [...kept, ...captures] }, null, 2)}\n`);
+  expect(readdirSync(OUT_DIR)).toEqual(
+    expect.arrayContaining([...ACCOUNT_STATES.map((state) => `${state}.png`), "manifest.json"]),
   );
 });

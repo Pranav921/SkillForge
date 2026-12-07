@@ -4,6 +4,8 @@ export interface SignedInUser {
   id: string;
   /** A first name or an initial, for the header. Never an email address. */
   name: string;
+  /** The OAuth provider in the verified claims, shown on `/account`. */
+  provider?: string;
 }
 
 const firstWord = (value: unknown) =>
@@ -21,5 +23,10 @@ export function userFromClaims(claims: unknown): SignedInUser | null {
     // Some providers fill a name field with the email address.
     .find((word) => word && !word.includes("@"));
   const initial = typeof email === "string" ? email.slice(0, 1).toUpperCase() : "";
-  return { id: sub, name: given || initial || "?" };
+  const { provider } = ((claims as Record<string, unknown>).app_metadata ?? {}) as Record<
+    string,
+    unknown
+  >;
+  const user: SignedInUser = { id: sub, name: given || initial || "?" };
+  return typeof provider === "string" ? { ...user, provider } : user;
 }

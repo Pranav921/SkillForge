@@ -9,7 +9,19 @@ export const TEST_SESSION_COOKIE = "skillforge_test_session";
 
 const NAME = /^[A-Za-z0-9][A-Za-z0-9 _-]{0,39}$/;
 
-const globalForKey = globalThis as unknown as { skillforgeTestAuthSeed?: string };
+const globalForKey = globalThis as unknown as {
+  skillforgeTestAuthSeed?: string;
+  skillforgeForgottenTestUsers?: Set<string>;
+};
+
+/** Ids of deleted test users, whose old cookies no longer sign anyone in. */
+const forgotten = () => (globalForKey.skillforgeForgottenTestUsers ??= new Set());
+const idFor = (name: string) => `test-${name.toLowerCase().replaceAll(" ", "-")}`;
+
+/** The test provider's equivalent of deleting an Auth user. */
+export function forgetTestUser(id: string): void {
+  forgotten().add(id);
+}
 
 /**
  * Derived from the database URL (a server secret) so a dev server restart keeps
@@ -26,6 +38,8 @@ function signature(payload: string): Buffer {
 export function testSessionValue(name: string): string | null {
   const trimmed = name.trim();
   if (!NAME.test(trimmed)) return null;
+  // Signing in again makes the user anew.
+  forgotten().delete(idFor(trimmed));
   const payload = Buffer.from(trimmed).toString("base64url");
   return `${payload}.${signature(payload).toString("base64url")}`;
 }
@@ -37,9 +51,6 @@ export function readTestSession(value: string | undefined): SignedInUser | null 
   const actual = Buffer.from(given, "base64url");
   if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) return null;
   const name = Buffer.from(payload, "base64url").toString();
-  if (!NAME.test(name)) return null;
-  return {
-    id: `test-${name.toLowerCase().replaceAll(" ", "-")}`,
-    name: name.split(" ")[0],
-  };
+  if (!NAME.test(name) || forgotten().has(idFor(name))) return null;
+  return { id: idFor(name), name: name.split(" ")[0] };
 }

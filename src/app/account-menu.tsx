@@ -2,8 +2,7 @@
 
 import Link from "next/link";
 import { useRef, useState } from "react";
-import { signOutAction } from "./auth-actions";
-import { SubmitButton } from "./submit-button";
+import { SignOutForm } from "./sign-out-form";
 
 /** The header's account control: who is signed in, with "Account" and "Sign out". */
 export function AccountMenu({ name }: { name: string }) {
@@ -47,11 +46,7 @@ export function AccountMenu({ name }: { name: string }) {
         <Link href="/account" className="underline" onClick={() => setOpen(false)}>
           Account
         </Link>
-        <form action={signOutAction}>
-          <SubmitButton className="btn btn-secondary btn-small" pendingLabel="Signing out…">
-            Sign out
-          </SubmitButton>
-        </form>
+        <SignOutForm className="btn btn-secondary btn-small" />
       </div>
     </div>
   );

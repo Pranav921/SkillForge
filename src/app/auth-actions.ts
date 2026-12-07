@@ -8,8 +8,8 @@ import { requestSupabase } from "@/server/auth/session";
 import { TEST_SESSION_COOKIE, testSessionValue } from "@/server/auth/test-provider";
 import { extraHostNames, isAllowedHost } from "@/server/host-check";
 
-// Signing in and out. These are the only actions a signed-out visitor may use,
-// and none of them reads or writes the database.
+// Signing in. These are the only actions a signed-out visitor may use, and none
+// of them reads or writes the database. Signing out is `auth/sign-out/route.ts`.
 
 const TEST_SESSION_SECONDS = 7 * 24 * 60 * 60;
 
@@ -60,22 +60,4 @@ export async function signInTestUserAction(formData: FormData): Promise<void> {
     maxAge: TEST_SESSION_SECONDS,
   });
   redirect(next);
-}
-
-export async function signOutAction(): Promise<void> {
-  const config = loadAuthConfig();
-  const store = await cookies();
-  const expired = { ...sessionCookieOptions(), maxAge: 0 };
-  if (config.mode === "supabase") {
-    try {
-      await requestSupabase(config, store).auth.signOut({ scope: "local" });
-    } catch {
-      // The session cookies are removed below either way.
-    }
-    for (const { name } of store.getAll()) {
-      if (/^sb-.+-auth-token/.test(name)) store.set(name, "", expired);
-    }
-  }
-  store.set(TEST_SESSION_COOKIE, "", expired);
-  redirect("/");
 }

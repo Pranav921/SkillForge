@@ -54,19 +54,20 @@ async function SignInOptions({
         </p>
       )}
       <p>Your Adventures and progress are kept with your account in {APP_NAME}.</p>
-      {config.mode === "supabase" ? (
-        <div className="flex flex-wrap gap-3">
-          {PROVIDERS.map(({ id, label }) => (
-            <form key={id} action={signInWithProviderAction}>
-              <input type="hidden" name="provider" value={id} />
-              <input type="hidden" name="next" value={nextPath} />
-              <SubmitButton className="btn btn-primary" pendingLabel={`Opening ${label}…`}>
-                Continue with {label}
-              </SubmitButton>
-            </form>
-          ))}
-        </div>
-      ) : (
+      <div className="flex flex-wrap gap-3">
+        {PROVIDERS.map(({ id, label }) => (
+          <form key={id} action={signInWithProviderAction}>
+            <input type="hidden" name="provider" value={id} />
+            <input type="hidden" name="next" value={nextPath} />
+            <SubmitButton className="btn btn-primary" pendingLabel={`Opening ${label}…`}>
+              Continue with {label}
+            </SubmitButton>
+          </form>
+        ))}
+      </div>
+      {/* The test provider (never in production) adds its form; the buttons above
+          then only return here, and stay so the browser tests see the real page. */}
+      {config.mode === "test" && (
         <form action={signInTestUserAction} className="card flex flex-col items-start gap-3">
           <input type="hidden" name="next" value={nextPath} />
           <label className="flex flex-col gap-1">

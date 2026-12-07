@@ -89,6 +89,54 @@ describe("the Host check", () => {
   });
 });
 
+describe("no response may be cached", () => {
+  it.each([
+    ["the Dashboard", "GET", "/"],
+    ["an Adventure", "GET", "/adventures/a1"],
+    ["a Skill", "GET", "/adventures/a1/skills/s1"],
+    ["a Boss Quest", "GET", "/adventures/a1/boss"],
+    ["the account", "GET", "/account"],
+    ["generate Adventure", "POST", "/api/adventures/generate"],
+    ["regenerate Quest", "POST", "/api/skills/regenerate-quest"],
+  ])("marks %s private and no-store", async (_name, method, path) => {
+    const response = await send("127.0.0.1:3000", method, path);
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+  });
+
+  it("leaves the public build assets cacheable", async () => {
+    const response = await send("127.0.0.1:3000", "GET", "/_next/static/chunks/a.js");
+    expect(response.headers.get("cache-control")).toBeNull();
+  });
+
+  // The production server writes its own Cache-Control only when none is set.
+  it("is not replaced when Next.js sends a rendered page", async () => {
+    const { sendRenderResult } = await import("next/dist/server/send-payload");
+    const headers = new Map([["cache-control", "private, no-store"]]);
+    const res = {
+      finished: false,
+      sent: false,
+      statusCode: 200,
+      getHeader: (name: string) => headers.get(name.toLowerCase()),
+      setHeader: (name: string, value: string) => headers.set(name.toLowerCase(), value),
+      end: () => undefined,
+    };
+    await sendRenderResult({
+      req: { method: "HEAD", headers: {} } as never,
+      res: res as never,
+      result: {
+        isNull: false,
+        isDynamic: false,
+        contentType: "text/html; charset=utf-8",
+        toUnchunkedString: () => "<p></p>",
+      } as never,
+      generateEtags: false,
+      poweredByHeader: false,
+      cacheControl: { revalidate: 31536000, expire: undefined },
+    });
+    expect(headers.get("cache-control")).toBe("private, no-store");
+  });
+});
+
 describe("the Host check on Vercel", () => {
   const OWN = {
     VERCEL_URL: "skillforge-abc123.vercel.app",

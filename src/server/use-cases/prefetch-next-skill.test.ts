@@ -260,7 +260,9 @@ describe("prefetchNextSkill", () => {
     const { runtime, model, release } = controlledRuntime({ gate: true });
 
     const first = prefetch(skills[0].id, adventureId, runtime);
-    await vi.waitFor(() => expect(model.doGenerateCalls).toHaveLength(1));
+    // The background prefetch makes several database round trips before its
+    // provider call, and Vitest's default waitFor deadline is 1 second.
+    await vi.waitFor(() => expect(model.doGenerateCalls).toHaveLength(1), { timeout: 15_000 });
     await prefetch(skills[0].id, adventureId, runtime);
     release();
     await first;
@@ -274,7 +276,9 @@ describe("prefetchNextSkill", () => {
     const { runtime, model, release } = controlledRuntime({ gate: true });
 
     const running = prefetch(skills[0].id, adventureId, runtime);
-    await vi.waitFor(() => expect(model.doGenerateCalls).toHaveLength(1));
+    // The background prefetch makes several database round trips before its
+    // provider call, and Vitest's default waitFor deadline is 1 second.
+    await vi.waitFor(() => expect(model.doGenerateCalls).toHaveLength(1), { timeout: 15_000 });
     await complete(skills[0].id);
     const opening = open(skills[1].id, adventureId, runtime);
     await new Promise((resolve) => setTimeout(resolve, 100));

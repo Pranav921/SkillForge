@@ -368,7 +368,9 @@ describe("simultaneous first opens share one generation", () => {
 
   /** Gives every started request time to reach the model or to join a running one. */
   async function waitForCalls(model: MockLanguageModelV4, count: number) {
-    await vi.waitFor(() => expect(model.doGenerateCalls).toHaveLength(count));
+    // Background work makes several database round trips before its provider
+    // call, and Vitest's default waitFor deadline is 1 second.
+    await vi.waitFor(() => expect(model.doGenerateCalls).toHaveLength(count), { timeout: 15_000 });
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(model.doGenerateCalls).toHaveLength(count);
   }

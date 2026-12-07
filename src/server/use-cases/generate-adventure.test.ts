@@ -289,7 +289,9 @@ describe("cancelling", () => {
     const runtime = runtimeFor();
     const controller = new AbortController();
     const pending = outcomeOf(runtime, input("slow"), controller.signal);
-    await vi.waitFor(() => expect(runtime.fixture!.callCount).toBe(1));
+    // Background work makes several database round trips before its provider
+    // call, and Vitest's default waitFor deadline is 1 second.
+    await vi.waitFor(() => expect(runtime.fixture!.callCount).toBe(1), { timeout: 15_000 });
     expect(runtime.fixture!.calls[0].scenario).toBe("slow");
     expect(runtime.fixture!.calls[0].abortSignal?.aborted).toBe(false);
 

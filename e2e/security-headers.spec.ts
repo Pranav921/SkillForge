@@ -13,6 +13,14 @@ function expectSecurityHeaders(response: APIResponse) {
   expect(headers["x-powered-by"]).toBeUndefined();
 }
 
+test("the health check refuses a request without the cron secret", async ({ request }) => {
+  const response = await request.get("/api/health");
+  expect(response.status()).toBe(401);
+  expect(await response.json()).toEqual({ ok: false });
+  expect(response.headers()["cache-control"]).toContain("no-store");
+  expectSecurityHeaders(response);
+});
+
 test("pages and route handlers carry the basic security headers", async ({ page, request }) => {
   await page.goto("/");
   await startStarterTree(page, TREE_TITLE);

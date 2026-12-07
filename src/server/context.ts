@@ -4,6 +4,7 @@ import { getCurrentUser } from "./auth/session";
 import { UnauthenticatedError } from "./auth/unauthenticated";
 import { getDatabase } from "./db/client";
 import { contextFor, resolveLearner } from "./learner";
+import { requireRuntimeConfig } from "./runtime-config";
 import type { UseCaseContext } from "./use-cases/result";
 
 /** The shown message when the database cannot be reached; never a URL or driver text. */
@@ -18,6 +19,7 @@ const DATABASE_UNAVAILABLE = "The database is not available.";
 export async function getUseCaseContext(): Promise<UseCaseContext> {
   const user = await getCurrentUser();
   if (!user) throw new UnauthenticatedError();
+  requireRuntimeConfig();
   try {
     const { db } = getDatabase();
     return contextFor(db, await resolveLearner(db, user.id));
@@ -29,6 +31,10 @@ export async function getUseCaseContext(): Promise<UseCaseContext> {
 
 /** For a protected page: a signed-out visitor goes to sign in and then back to `path`. */
 export async function requirePageContext(path: string): Promise<UseCaseContext> {
-  if (!(await getCurrentUser())) redirect(signInPath(path));
+  const user = await getCurrentUser();
+  // Before the redirect: a misconfigured server has nobody signed in, and sending
+  // them to sign in would hide that. After the cookie read, so never at build time.
+  requireRuntimeConfig();
+  if (!user) redirect(signInPath(path));
   return getUseCaseContext();
 }

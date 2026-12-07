@@ -59,6 +59,8 @@ const BLANK_SETTINGS = {
   SKILLFORGE_AUTH_TEST_ENABLED: "",
   NEXT_PUBLIC_SUPABASE_URL: "",
   NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "",
+  SUPABASE_SECRET_KEY: "",
+  CRON_SECRET: "",
 };
 
 // Both servers sign in through the test-only auth provider.

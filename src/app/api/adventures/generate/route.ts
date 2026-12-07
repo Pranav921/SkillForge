@@ -11,6 +11,9 @@ import { generateAdventure } from "@/server/use-cases/generate-adventure";
 // requests before anything else runs; a signed-out request then gets 401 before
 // any database or AI work.
 
+// A generation can take minutes (Vercel's Hobby maximum).
+export const maxDuration = 300;
+
 export async function POST(request: Request) {
   const guarded = await guardJsonRequest(request);
   if (!guarded.ok) return guarded.response;

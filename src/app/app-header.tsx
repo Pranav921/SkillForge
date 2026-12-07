@@ -4,6 +4,7 @@ import { connection } from "next/server";
 import { levelProgress } from "@/domain/level-progress";
 import { getCurrentUser } from "@/server/auth/session";
 import { getUseCaseContext } from "@/server/context";
+import { checkRuntimeConfig } from "@/server/runtime-config";
 import { getDashboard } from "@/server/use-cases/adventures";
 import { APP_NAME } from "@/lib/app-info";
 import { AccountMenu } from "./account-menu";
@@ -17,7 +18,8 @@ import { XpCounter } from "./xp-counter";
 export async function AppHeader() {
   await connection();
   const user = await getCurrentUser();
-  if (!user) {
+  // With a bad setting, the header stays plain so the page can show its error view.
+  if (!user || checkRuntimeConfig().length > 0) {
     return (
       <header className="app-header">
         <div className="page-width">

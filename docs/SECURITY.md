@@ -1,0 +1,79 @@
+# SkillForge security model
+
+SkillForge has not been deployed, and the hosted setup has not been verified. [LIVE_VERIFICATION_PLAN.md](LIVE_VERIFICATION_PLAN.md) lists what must be checked first.
+
+## Authentication and authorization
+
+**Authentication** answers "who is asking". Supabase Auth signs people in with Google or GitHub (PKCE). There are no passwords or email links. Session cookies are `httpOnly`, `SameSite=Lax` and `Secure` everywhere except local development. The server verifies the token (`getClaims`) on every request and never trusts the cookie's contents.
+
+**Authorization** answers "what may they touch". It is enforced twice:
+
+1. Use cases reach data only through the Learner's own Adventures. Another Learner's id reads as "not found".
+2. PostgreSQL row-level security (RLS) applies the same ownership rule to every query.
+
+`src/proxy.ts` checks the Host name and refreshes the session. It is never the only check: every page, Server Action and route handler verifies the session itself, before any database or AI work. The one exception is `GET /api/health`, which requires `Authorization: Bearer <CRON_SECRET>` and returns only `{ "ok": true }` or `{ "ok": false }`.
+
+A **test-only auth provider** signs in any name with no password. It needs two settings and is refused in a production build and on hosting platforms. The `fixture` AI provider is guarded the same way.
+
+## Database roles and connections
+
+| Role | Used by | Connection | RLS |
+| --- | --- | --- | --- |
+| `skillforge_app` | The running app, `/api/health`, `npm run setup:check` | `SKILLFORGE_DATABASE_URL` | Applies |
+| Owner (`postgres`) | `npm run db:migrate`, `db:setup-app-role`, `ai:usage` (read-only), the migration workflow, backups, the Supabase SQL editor | `SKILLFORGE_DATABASE_ADMIN_URL` | Bypassed |
+| Supabase `service_role` (secret key) | Deleting the Auth user during account deletion | `SUPABASE_SECRET_KEY`, over the Auth Admin API | Bypasses RLS; SkillForge grants it nothing and sends it no database query |
+| `anon`, `authenticated` | Nothing | Supabase Data API | No grant on the `skillforge` schema |
+
+`skillforge_app` is not a superuser, cannot bypass RLS and owns nothing. The app never uses the owner connection; a production server that finds the admin URL in its environment logs a warning, and refuses a `SKILLFORGE_DATABASE_URL` that logs in as another role.
+
+## Where RLS applies
+
+- Every table in `skillforge` has RLS enabled. Nothing is granted to `PUBLIC`.
+- Each Learner transaction first runs `set_config('skillforge.learner_id', <verified id>, true)`. The setting ends with the transaction, so a pooled connection cannot carry it to the next request. With no Learner bound, queries return no rows.
+- The app role has no direct access to the global AI counters, the pause flag or the leases. It reaches them through a few `SECURITY DEFINER` functions, which run as the owner (so inside them RLS does not apply), have a fixed `search_path` and take the Learner from the transaction, never from a parameter.
+- The owner bypasses RLS. That connection is for migrations and the owner's own maintenance.
+
+## Secrets per environment
+
+| Environment | Where secrets live | Which secrets |
+| --- | --- | --- |
+| Local | `.env.local` (git-ignored) | Local database passwords; optionally your own Supabase and AI keys |
+| CI | None | The workflow references no secret; its database credentials are throwaway values |
+| Vercel Preview | Vercel environment variables (Preview scope) | A separate staging project's values; no AI key |
+| Vercel Production | Vercel environment variables (Production scope), marked Sensitive | App database URL, Supabase keys, `CRON_SECRET`, AI key. Never the admin URL |
+| GitHub `production` environment | Environment secret, behind required approval | `SKILLFORGE_DATABASE_ADMIN_URL` only |
+
+- No secret has a `NEXT_PUBLIC_` name. The Supabase publishable key and project URL are public by design.
+- Modules that read secrets are server-only. `npm run scan:secrets` builds with sentinel values in every secret setting and fails if one reaches the browser bundle.
+- CI also searches committed files for common credential shapes.
+- Logs name settings, never values; driver and provider error text is not logged.
+
+## Rate limits
+
+Only AI use is limited by SkillForge, in the database, so the limits hold across server instances: per-Learner and global daily call caps, a global daily **estimated**-spend cap, an emergency pause, and concurrency slots. Every call, including the repair call, is reserved before it is sent. The real backstop for cost is the spend limit in the provider's console. Defaults are in the README's settings table.
+
+## Request protections
+
+- Unknown `Host` names get a 403 (DNS-rebinding defence). On Vercel the deployment's own host names are allowed.
+- The AI route handlers require a same-origin, JSON, size-limited request; Server Actions have Next.js's origin check.
+- Headers on every response: `X-Frame-Options: DENY`, `Content-Security-Policy: frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, and in production `Strict-Transport-Security`.
+
+## Caching
+
+- No `use cache` or `unstable_cache` on any data (tested).
+- Every response except build assets is `private, no-store` or stricter. `/api/health` is `no-store`.
+- Sign-out and account deletion load a new document, so the browser keeps nothing from the previous person.
+
+## Known limitations and follow-ups
+
+- **Follow-up: a strict script and style Content Security Policy with nonces.** Not built: it conflicts with the current prerendering setup. Today's CSP only forbids framing.
+- No general request rate limit. Anyone with a Google or GitHub account can sign up and create Adventures, which could fill the free database. Vercel's and Supabase's platform limits are the only brake.
+- The AI spend figure is an estimate from provider-reported tokens, not a bill.
+- AI-written content can contain factual mistakes. Practical Quests are self-reported.
+- The free database plan has no backups; see [DEPLOYMENT.md](DEPLOYMENT.md#backups).
+- Account deletion removes SkillForge's data and the Auth user. Platform logs follow Vercel's and Supabase's own retention.
+- Sign-in, the pooler connection and RLS on a hosted database have not been tried yet.
+
+## Reporting
+
+Please report a security problem privately to the repository owner, not in a public issue.

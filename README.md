@@ -2,7 +2,7 @@
 
 **Turn something you want to learn into a game-like skill tree.** Pick a ready-made Starter Tree, or describe a Goal and let an AI model build one. Then learn one Skill at a time: a short Lesson, then a Quest you have to pass before the next Skills unlock. Passing Quests earns XP and Levels; beating the Boss Quest conquers the Adventure.
 
-**Status:** a complete personal project that runs on your own computer. It has sign-in with Google or GitHub, but it isn't deployed or yet verified for a public or shared server (see [Limitations](#limitations)). It works fully without AI. AI generation was tested with real Claude Sonnet 5.5 calls on a small sample.
+**Status:** multi-user and prepared for deployment on Vercel and Supabase, but **not deployed**: it has no users, and sign-in and the hosted database haven't been tried against real accounts (see [Limitations](#limitations)). It runs on your own computer and works fully without AI. AI generation was tested with real Claude Sonnet 5.5 calls on a small sample.
 
 <p align="center">
   <img src="docs/screenshots/first-visit.png" alt="First visit: a welcome that explains the app, with small explanations for its terms, and the Starter Trees" width="49%">
@@ -34,26 +34,28 @@
 
 ```mermaid
 flowchart TD
-  B[Browser] --> P["Next.js pages<br/>(React Server Components)"]
-  B --> A["Server actions and<br/>two AI route handlers"]
-  P --> U
-  A --> U["Use cases<br/>src/server/use-cases<br/>(local Learner, ownership, validation, db.batch)"]
+  B[Browser] --> P["Next.js on Vercel<br/>pages, Server Actions, route handlers"]
+  P --> G["Auth gateway<br/>src/server/auth"]
+  G --> SA["Supabase Auth<br/>Google or GitHub"]
+  P --> U["Use cases<br/>src/server/use-cases<br/>(ownership, validation)"]
   U --> D["Pure domain rules<br/>src/domain<br/>(progression, next step, grading,<br/>graph layout, content validation)"]
-  U --> DB[("PostgreSQL via Drizzle<br/>src/server/db")]
-  U --> AI["AI pipeline<br/>src/server/ai<br/>(config, prompts, structured output,<br/>validation, one repair, daily cap, usage)"]
+  U --> T["Learner-bound transactions<br/>src/server/db"]
+  T --> DB[("PostgreSQL (Supabase)<br/>row-level security")]
+  U --> AI["AI pipeline<br/>src/server/ai<br/>(structured output, validation, one repair,<br/>database quotas and leases)"]
   AI --> PR{{"Provider: Claude, Gemini,<br/>fixture (tests) or none"}}
   AI --> D
 ```
 
 - **The domain layer has no framework, database or AI imports**, so its rules are plain unit-tested functions.
-- **The database enforces integrity:** one Completion per Skill (unique constraint), cascading deletes, one current Quest version; multi-row writes use `db.batch`.
+- **Ownership is enforced twice:** in the use cases, and by row-level security under a database role that cannot bypass it.
+- **The database enforces integrity:** one Completion per Skill (unique constraint), cascading deletes, one current Quest version.
 - **The AI is untrusted:** the provider comes from server configuration only, Learner text is delimited in prompts, and every response is validated.
 
-More: the domain terms in [GLOSSARY.md](GLOSSARY.md), the architecture decisions in [docs/adr/](docs/adr/), deployment considerations in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md), and how real AI output is evaluated in [docs/AI_TEST_PLAN.md](docs/AI_TEST_PLAN.md) and [docs/evaluation-reports/](docs/evaluation-reports/).
+More: [architecture and request flows](docs/ARCHITECTURE.md), the [security model](docs/SECURITY.md), the [deployment steps](docs/DEPLOYMENT.md) and the [live verification plan](docs/LIVE_VERIFICATION_PLAN.md), the architecture decisions in [docs/adr/](docs/adr/), the domain terms in [GLOSSARY.md](GLOSSARY.md), and how real AI output is evaluated in [docs/AI_TEST_PLAN.md](docs/AI_TEST_PLAN.md) and [docs/evaluation-reports/](docs/evaluation-reports/).
 
 ## Quick start (Windows PowerShell)
 
-Prerequisites: [Node.js 24](https://nodejs.org/) and Git. No AI key is needed.
+Prerequisites: [Node.js 24](https://nodejs.org/), Git and [Docker](https://www.docker.com/) (for PostgreSQL). No account or AI key is needed: set up the database below, turn on the test sign-in, and run `npm run dev`.
 
 ```powershell
 git clone https://github.com/Pranav921/SkillForge.git
@@ -93,7 +95,7 @@ SKILLFORGE_AUTH_PROVIDER=test
 SKILLFORGE_AUTH_TEST_ENABLED=1
 ```
 
-**Production (recommended for using the app):**
+**Production build (needs a Supabase project):** the test sign-in is refused, and `.env.local` must hold all five required settings (`SKILLFORGE_DATABASE_URL`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`, `CRON_SECRET`), or protected pages show an error and the log names the missing one. A production server also warns while `SKILLFORGE_DATABASE_ADMIN_URL` is set; remove it after the database commands. `npm run setup:check` reports what is present and whether the database is ready.
 
 ```powershell
 npm run build     # about 1 minute
@@ -120,6 +122,7 @@ npm run build
 npx next start --hostname 0.0.0.0     # then open http://<this computer's IP>:3000
 ```
 
+- **Signing in needs HTTPS or localhost.** Session cookies are `Secure`, so over plain `http://<IP>:3000` a sign-in is never kept. Put HTTPS in front (for example `tailscale serve`), and add that address, such as `https://<name>/**`, to the Redirect URLs of your Supabase project.
 - The app answers only to `localhost` or an IP address; any other host name gets a 403, which blocks DNS rebinding by hostile websites. To open it by name (for example a Tailscale MagicDNS name), list the name in `SKILLFORGE_ALLOWED_HOSTS`.
 - **Warning:** anyone who can reach it and sign in gets their own progress and uses the shared daily AI cap. Never use the test-only auth provider on a server others can reach. `docs/DEPLOYMENT.md` describes a private alternative using Tailscale.
 
@@ -182,7 +185,8 @@ All settings are environment variables read on the server. Apart from the databa
 | `SKILLFORGE_ALLOWED_HOSTS` | unset | Extra host names the app answers to, comma-separated and without ports, such as a Tailscale MagicDNS name. `localhost` and IP addresses are always allowed, and on Vercel the deployment's own host names. |
 | `NEXT_PUBLIC_SUPABASE_URL` | unset | Your Supabase project URL, for sign-in. |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | unset | The project's publishable key. Never a secret key. |
-| `SUPABASE_SECRET_KEY` | unset | The project's secret key. Server-only and used only for account deletion; never give it a `NEXT_PUBLIC_` name. Without it, deleting an account removes the learning data but not the sign-in account. |
+| `SUPABASE_SECRET_KEY` | unset | The project's secret key. Server-only and used only for account deletion; never give it a `NEXT_PUBLIC_` name. Required in a production build; without it in development, deleting an account removes the learning data but not the sign-in account. |
+| `CRON_SECRET` | unset | A random value of at least 16 characters. `GET /api/health` requires `Authorization: Bearer <CRON_SECRET>`; Vercel's daily cron sends it. Required in a production build. |
 | `SKILLFORGE_AUTH_PROVIDER` | `supabase` | `supabase`, or `test` for the test-only provider. |
 | `SKILLFORGE_AUTH_TEST_ENABLED` | unset | Must be `1` for the `test` provider, which is also refused in a production build and on a hosting service. |
 | `SKILLFORGE_AI_PROVIDER` | `none` | `none`, `gemini`, `anthropic` or `fixture`. |
@@ -248,12 +252,17 @@ Your progress lives in the PostgreSQL database (the Docker volume of `compose.ya
 ## Testing
 
 ```powershell
-npm test                          # 938 unit and use-case tests (Vitest), about 30 s
+npm run db:up                     # the tests need the local PostgreSQL
+npm test                          # unit and use-case tests (Vitest)
 npm run typecheck
 npm run lint
+npm run build
+npm run scan:secrets              # builds with sentinel secrets and checks the browser bundle
 npx playwright install chromium   # once per machine, before the first browser test run
-npm run test:e2e                  # 162 Playwright browser tests, about 30–40 minutes
+npm run test:e2e                  # Playwright browser tests, about 30–40 minutes
 ```
+
+GitHub Actions (`.github/workflows/ci.yml`) runs the same checks on pull requests and on pushes to `main` and `public-release`, with no secret and no paid key.
 
 - `npm test` also runs PostgreSQL tests against a local PostgreSQL 17 in Docker. Start it with `npm run db:up` (stop it with `npm run db:down`; the data volume stays). If it isn't running, the test run fails and says so. The browser servers use their own databases, `skillforge_e2e` and `skillforge_e2e_ai`, which `e2e/reset-db.mjs` drops, recreates and migrates before each server starts. `npm run ai:usage` reads the usage tables with `SKILLFORGE_DATABASE_ADMIN_URL` (the app role cannot read them).
 - The browser suite starts its own two development servers (AI off on port 3100, the test-only `fixture` provider on port 3101), each with its own database. Close other apps using those ports first.
@@ -279,9 +288,9 @@ npm run test:e2e                  # 162 Playwright browser tests, about 30–40 
 
 ## Limitations
 
-- **Not yet verified for public use.** Sign-in hasn't been tried against a real Supabase project, and there is no account deletion. Don't expose it to a network you don't trust; [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) explains what a public deployment would need first.
+- **Not deployed or verified for public use.** Sign-in, account deletion and row-level security haven't been tried against a real Supabase project; [docs/LIVE_VERIFICATION_PLAN.md](docs/LIVE_VERIFICATION_PLAN.md) is the plan. There is no general rate limit, and no strict script or style Content Security Policy ([docs/SECURITY.md](docs/SECURITY.md)).
 - **AI-generated content can contain factual mistakes.** Claude produced valid content for all 3 normal Goals of a small evaluation (and correctly refused a vague one) and taught an Adventure end to end, but a chess Lesson stated a wrong pawn structure; a prompt change fixed it in a small sample. Quiz distractors and Lesson formatting improved with measured prompt changes, but distractor quality still varies. Check important facts against a trusted source.
-- **Single process.** The daily AI cap is per install, and simultaneous first opens are merged within one server process only.
+- **Free-plan hosting** pauses an idle database and keeps no backups ([docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#free-plan-limits)).
 - **Self-reported Practical Quests** rely on the learner's honesty.
 
 ## How it was built

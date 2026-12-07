@@ -17,7 +17,8 @@
     "db:down": "docker compose down",
     "db:migrate": "node --env-file-if-exists=.env.local scripts/db-migrate.mjs",
     "db:setup-app-role": "node --env-file-if-exists=.env.local scripts/db-setup-app-role.mjs",
-    "scan:secrets": "node scripts/scan-client-secrets.mjs"
+    "scan:secrets": "node scripts/scan-client-secrets.mjs --build",
+    "setup:check": "node --env-file-if-exists=.env.local scripts/setup-check.mjs"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.108",

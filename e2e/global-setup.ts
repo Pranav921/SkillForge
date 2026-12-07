@@ -29,6 +29,8 @@ const WARM_UP_ROUTES = [
   "/warm-up-unknown-route",
   "/api/adventures/generate",
   "/api/skills/regenerate-quest",
+  // Answers 401 without the cron secret, after compiling.
+  "/api/health",
 ];
 
 async function fetchText(url: string | URL) {

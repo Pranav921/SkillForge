@@ -1,0 +1,79 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main, public-release]
+
+# Read the code, nothing else. This workflow uses no secret and no paid key.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    services:
+      postgres:
+        # A throwaway database for this job; these credentials exist only here.
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+      SKILLFORGE_TEST_DATABASE_ADMIN_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      # File names only (-l), so a match is never copied into the log. git grep
+      # exits 1 when nothing matches, which is the only passing result.
+      - name: No credential in committed files
+        run: |
+          status=0
+          git grep -lIE \
+            -e 'sk-ant-[A-Za-z0-9_-]{20,}' \
+            -e 'sk-proj-[A-Za-z0-9_-]{20,}' \
+            -e 'sb_secret_[A-Za-z0-9_-]{20,}' \
+            -e 'AIza[A-Za-z0-9_-]{35}' \
+            -e 'GOCSPX-[A-Za-z0-9_-]{20,}' \
+            -e 'gh[pousr]_[A-Za-z0-9]{36}' \
+            -e 'github_pat_[A-Za-z0-9_]{40,}' \
+            -e 'eyJ[A-Za-z0-9_-]{20,}\.eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}' \
+            -e 'BEGIN [A-Z ]*PRIVATE KEY' \
+            -e 'postgres(ql)?://[A-Za-z0-9_.]+:[A-Za-z0-9!%^&*_+=.~-]{6,}@[A-Za-z0-9.-]*supabase\.(co|com)' \
+            -- . ':(exclude).github/workflows/ci.yml' || status=$?
+          test "$status" -eq 1
+      - run: npm ci
+      - name: Migrate a fresh database
+        run: |
+          npm run db:migrate
+          npm run db:setup-app-role
+        env:
+          SKILLFORGE_DATABASE_ADMIN_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
+          # The local-only password the tests also give the role.
+          SKILLFORGE_APP_DB_PASSWORD: skillforge-app-local-test-only
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      # Builds again with sentinel values in every secret setting, then looks for them.
+      - run: npm run scan:secrets
+      - run: npx playwright install --with-deps chromium
+      # The Playwright config picks the test auth provider and, on its second
+      # server, the `fixture` AI provider.
+      - run: npm run test:e2e

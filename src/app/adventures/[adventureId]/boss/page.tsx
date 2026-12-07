@@ -31,6 +31,9 @@ import { QuizForm } from "../skills/[skillId]/quiz-form";
 
 type Props = PageProps<"/adventures/[adventureId]/boss">;
 
+// Opening it may generate content, which can take minutes (Vercel's Hobby maximum).
+export const maxDuration = 300;
+
 /** Only reads: opening the Boss Quest, which may generate content, is left to the page. */
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   await connection();

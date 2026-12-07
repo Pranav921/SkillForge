@@ -31,6 +31,9 @@ import { RegenerateButton } from "./regenerate-button";
 
 type Props = PageProps<"/adventures/[adventureId]/skills/[skillId]">;
 
+// Opening it may generate content, which can take minutes (Vercel's Hobby maximum).
+export const maxDuration = 300;
+
 /** Only reads: opening the Skill, which may generate content, is left to the page. */
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   await connection();

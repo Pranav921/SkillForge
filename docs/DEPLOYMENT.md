@@ -1,116 +1,147 @@
-# Deploying SkillForge: options and recommendation
+# Deploying SkillForge to Vercel and Supabase
 
-**Status:** SkillForge is not deployed. It runs locally only. Nothing has been provisioned and no account has been created. This document prepares the decision; deploying needs the owner's approval.
+**Status:** not deployed. Nothing has been provisioned. These steps are for the owner to follow; deploying, creating accounts and enabling AI are the owner's decisions. Dashboard labels change, so treat menu names as a guide.
 
-**Researched:** 2026-11-27. Hosting prices and free tiers change often, so recheck each provider's own pricing page before choosing.
+## Architecture as deployed
 
-## What the current code needs from a host
+- **Vercel (Hobby):** the Next.js app on the Node.js runtime with Fluid compute. A daily cron calls `/api/health`.
+- **Supabase (Free):** PostgreSQL 17 (schema `skillforge`) and Auth with Google and GitHub. The app connects through the transaction pooler as `skillforge_app`.
+- **Anthropic (optional):** AI generation, off until you turn it on.
+- **GitHub Actions:** CI with no secrets, and a manually started migration job.
 
-These facts come from the code. Any host has to satisfy them, or the code has to change first.
+Details: [ARCHITECTURE.md](ARCHITECTURE.md) and [SECURITY.md](SECURITY.md).
 
-| Need | Where it comes from | Consequence |
-| --- | --- | --- |
-| **A long-running Node.js 24 server** (`npm run build`, then `npm start`) | Next.js 16 with server actions, route handlers and request-time rendering (`cacheComponents`) | Static hosting can't run it. |
-| **A persistent local disk** | `src/server/db/client.ts` accepts only `file:` database URLs. One libSQL connection is kept per process, so the foreign-key pragma always applies. | The SQLite file must survive restarts and redeploys. An ephemeral filesystem loses every Learner's progress. |
-| **The source tree at runtime** | `src/server/db/migrate.ts` reads `src/server/db/migrations/*.sql` from the working directory on first use | Run `npm start` from the repository checkout, or copy that folder into the image. |
-| **Exactly one instance** | The database is a local file, and the daily AI cap is a row in it | No horizontal scaling. A second instance would have a second, separate database. |
-| **A long request budget** | Generation calls wait up to `SKILLFORGE_AI_TIMEOUT_MS` (60 s by default). A repair call can double that. First-open content generation runs while the page renders. | Allow request timeouts of at least about 130 s. |
-| **No public access, without new work** | There is one Learner per install, resolved on the server (ADR-0002). There is no sign-in. | Anyone who can reach the URL shares the same progress, can delete Adventures and can use up the daily AI cap. |
-| **Listening only on 127.0.0.1 by default** | `npm run dev` and `npm start` pass `--hostname 127.0.0.1` (release-prep ticket 03) | On your own computer, nothing else on the network can reach it. Inside a container, the platform's proxy connects from outside, so start with `npx next start --hostname 0.0.0.0` there. Do that only where the platform puts access control in front, because the app has no sign-in. |
+## Owner steps, in order
 
-Two more points need checking on any host behind a proxy:
-- **The generation endpoints' Origin check** (`src/server/request-guard.ts`) compares the browser's `Origin` with the request's own protocol and `Host`. If a TLS-terminating proxy rewrites `Host`, or the app sees `http` while the browser uses `https`, Generate and Regenerate Quest return 403. Test both after the first deploy.
-- **`fixture` is refused** in a production build and on hosts that set a known marker variable (`VERCEL`, `RENDER`, `FLY_APP_NAME`, `RAILWAY_ENVIRONMENT` and others in `src/server/ai/config.ts`). This is intended. Use `none`, `gemini` or `anthropic` when deployed.
+Replace `<ref>` with your Supabase project reference and `<domain>` with your production address (such as `your-app.vercel.app`; you can choose the project name in step 4 first).
 
-## Options compared
+### 1. Supabase
 
-| Option | Cost | Works with today's code? | Persistent data | Main limits |
+1. Create a project for production. Optionally create a second one ("staging") for preview deployments; the free plan allows two active projects.
+2. Pick the **region** closest to your users, and note it for Vercel.
+3. Set a strong **database password** and store it in a password manager.
+4. Open **Connect** and copy two connection strings:
+   - **Session pooler** (port 5432), the admin URL: `postgres://postgres.<ref>:<database password>@<pooler host>:5432/postgres`. Use it for migrations and backups. The direct connection is IPv6-only on the free plan, which GitHub's runners can't reach.
+   - **Transaction pooler** (port 6543), the app URL. Change its user to `skillforge_app.<ref>` and its password to the app password you create next: `postgres://skillforge_app.<ref>:<app password>@<pooler host>:6543/postgres`.
+5. Create the schema and the app role from your computer (PowerShell; use a long random app password made of letters and digits, so it needs no URL encoding):
+   ```powershell
+   $env:SKILLFORGE_DATABASE_ADMIN_URL = "<admin URL>"
+   $env:SKILLFORGE_APP_DB_PASSWORD = "<app password>"
+   npm ci
+   npm run db:migrate
+   npm run db:setup-app-role
+   Remove-Item Env:SKILLFORGE_DATABASE_ADMIN_URL, Env:SKILLFORGE_APP_DB_PASSWORD
+   ```
+6. **Data API:** keep `skillforge` out of the exposed schemas (Project Settings, Data API). SkillForge does not use the Data API.
+7. **Keys:** under API Keys, copy the project URL, the **publishable** key and a **secret** key.
+8. **Auth providers:** turn **off** the Email provider and anonymous sign-ins. Google and GitHub are turned on in steps 2 and 3.
+9. **URL configuration** (Authentication):
+   - Site URL: `https://<domain>`
+   - Redirect URLs: `https://<domain>/**`
+   - In the staging project, add the preview wildcard `https://*-<account-slug>.vercel.app/**` and use one preview address as its Site URL.
+
+### 2. Google Cloud
+
+1. Create a project, then configure the **consent screen** (Google Auth Platform): app name, support email, audience **External**, and only the `openid`, `email` and `profile` scopes. Publish it.
+2. Create an **OAuth client** of type *Web application*.
+3. **Authorized redirect URI:** `https://<ref>.supabase.co/auth/v1/callback` (add the staging project's too; it must match exactly).
+4. Paste the client ID and secret into Supabase, Authentication, Providers, Google.
+
+### 3. GitHub
+
+1. Settings, Developer settings, **OAuth Apps**, New OAuth App.
+2. Homepage URL: `https://<domain>`. **Authorization callback URL:** `https://<ref>.supabase.co/auth/v1/callback`.
+3. Generate a client secret and paste both into Supabase, Authentication, Providers, GitHub. A staging project can use its own OAuth App or a second callback URL.
+
+### 4. Vercel
+
+1. **Import** the GitHub repository (framework: Next.js; keep the default build command). Set the Node.js version to 24.x.
+2. Set the function **region** next to the Supabase region, and keep Fluid compute on (the AI routes ask for 300 s).
+3. Keep **Automatically expose System Environment Variables** on: the app allows its own host names from them, and answers 403 to others.
+4. Add the **environment variables** from the table below, Production and Preview separately. Mark secrets as Sensitive.
+5. **Cron secret:** set `CRON_SECRET` to a random value of at least 16 characters, for example
+   `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`.
+   Vercel sends it with the daily cron from `vercel.json`.
+6. **Deployment protection:** keep Vercel Authentication on for preview deployments.
+7. With a custom domain, add any extra host name to `SKILLFORGE_ALLOWED_HOSTS`, and use it in Supabase's URL configuration.
+8. Deploy only when you decide to.
+
+### 5. Anthropic (only to enable AI)
+
+1. Create a **dedicated workspace** for SkillForge.
+2. Set a **monthly spend limit** on it. This is the real cost backstop; the app's own cap is an estimate.
+3. Create a **new API key** in that workspace and add it to Vercel's Production variables only.
+4. Do this after [LIVE_VERIFICATION_PLAN.md](LIVE_VERIFICATION_PLAN.md) is approved.
+
+### 6. GitHub Actions
+
+- CI (`.github/workflows/ci.yml`) needs no setup and no secret.
+- For migrations from GitHub: Settings, Environments, create **`production`**, add yourself as a required reviewer, limit it to the `main` branch, and add the environment secret `SKILLFORGE_DATABASE_ADMIN_URL` (the session-pooler admin URL).
+- Run it from Actions, "Migrate production database", Run workflow. GitHub shows that button only once the workflow file is on the default branch.
+- **Alternative:** run `npm run db:migrate` on your computer with the admin URL, as in step 1.5.
+
+Migrations never run during a build, a deploy or a request. Apply a new one **before** deploying the code that needs it, and write migrations that the previous version of the app can still run against.
+
+## Environment variables per environment
+
+| Variable | Local | CI | Vercel Preview | Vercel Production |
 | --- | --- | --- | --- | --- |
-| **A. Your own computer, reached privately with Tailscale Serve** | $0 (Tailscale Personal is free for non-commercial use) | Yes, unchanged | Yes, the local `data/` folder | Only your own devices on your tailnet can reach it. The computer must be on. |
-| **B. One small always-on container with a volume: Fly.io or Railway** | About $2–5 a month. Fly.io has no free allowance for new organizations. Railway Hobby is $5 a month including usage, and the trial gives a one-time $5. | Yes, with a volume mounted for the database | Yes, on the volume (back it up) | You pay monthly. It is public unless you add access control (no sign-in exists). |
-| **C. Render** | The free tier has no disk and spins down after 15 idle minutes, which loses the database. Paid plans start at about $7 a month, plus a disk. | Paid plan only | Paid disk only | The free tier is unsuitable. |
-| **D. Koyeb** | Free instance | No | Volumes can't attach to free instances, and the instance scales to zero | Unsuitable. |
-| **E. Vercel Hobby with Turso (serverless with hosted libSQL)** | $0 on free tiers. Vercel Hobby is non-commercial only. Turso's free plan is listed at 100 databases and 5 GB. | **No.** It needs code changes first (below). | Yes, in Turso | Turso announced on 2026-10-02 that it is joining Supabase, and its future plans aren't stated. More moving parts. |
+| `SKILLFORGE_DATABASE_URL` | local `skillforge_app` URL | set by the tests | staging app URL | production app URL (port 6543) |
+| `NEXT_PUBLIC_SUPABASE_URL` | optional | unset | staging | production |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | optional | unset | staging | production |
+| `SUPABASE_SECRET_KEY` | optional | unset | staging | production |
+| `CRON_SECRET` | any 16+ characters for `npm start` | unset | its own value | its own value |
+| `SKILLFORGE_AI_PROVIDER` | your choice | set by the tests | `none` | `none` until verified, then `anthropic` |
+| `SKILLFORGE_ANTHROPIC_API_KEY`, `SKILLFORGE_ANTHROPIC_MODEL` | optional | unset | unset | with `anthropic` |
+| `SKILLFORGE_AI_PRICES` | with a real provider | unset | unset | with `anthropic` |
+| `SKILLFORGE_AI_TIMEOUT_MS` | optional | unset | unset | `120000` (a call and its repair fit in 300 s) |
+| `SKILLFORGE_DATABASE_ADMIN_URL` | for the database commands | throwaway | **never** | **never** |
+| `SKILLFORGE_AUTH_PROVIDER`, `SKILLFORGE_AUTH_TEST_ENABLED`, `SKILLFORGE_AI_FIXTURE_ENABLED` | test only | set by the tests | unset | unset |
 
-What option E would need before it could work:
-1. `client.ts` accepts `libsql://` URLs with an auth token.
-2. Foreign-key enforcement is re-verified on remote connections. Today's guarantee depends on one local connection.
-3. Migrations are bundled with the serverless function, or run as a separate step.
-4. The daily cap and the uniqueness-based race safety are re-verified against the remote database.
+The first five are **required** in a production build: if one is missing or malformed, protected pages show the error view and the log names the variable. Without a staging project, leave Preview unconfigured: public pages work and protected ones show the error view. The README lists every optional setting; leave `SKILLFORGE_AI_PREFETCH` unset.
 
-That is a material architecture change and needs owner approval.
+To check a set of values from your computer (it prints names, never values):
 
-## Recommendation
+```powershell
+npm run setup:check
+```
 
-**Stage 1 (now, $0): option A.**
-- Run the production build on your own computer and reach it from your phone or laptop with Tailscale Serve, which forwards your tailnet's requests to the app on 127.0.0.1.
-- It needs no code change, and the data stays on your disk.
-- Set `SKILLFORGE_ALLOWED_HOSTS` to the computer's MagicDNS name, or the app answers requests for that name with 403.
-- It matches the current single-Learner design: only you can reach it.
-- Don't use Tailscale **Funnel**. Funnel makes the app public, and the app has no sign-in.
+## First-deploy smoke test
 
-**Stage 2 (only when other people should use it): add authentication first, then option B.**
-- Authentication plugs in at `resolveLearner` in `src/server/learner.ts` (ADR-0002 designed that seam). It also needs a per-Learner AI limit, because today's daily cap is shared by the whole install.
-- Both are product and architecture decisions for the owner.
-- After that, one Fly.io or Railway instance with a volume is the simplest reliable host for this code.
+1. `/`, `/demo` and `/privacy` load signed out. A protected address sends you to sign in.
+2. Check the logs for `[skillforge:config]` lines; there should be none.
+3. Health: `curl.exe -i -H "Authorization: Bearer <CRON_SECRET>" https://<domain>/api/health` gives 200 and `{"ok":true}`; without the header, 401.
+4. Sign in with Google, then with GitHub.
+5. Start a Starter Tree, pass a Quest, reload: the XP is still there.
+6. Open `/account`; delete a test account and check its user is gone in Supabase.
+7. Vercel, Settings, Cron Jobs shows `/api/health` once a day.
 
-**Not recommended now:** serverless (option E), because of the code changes above, and the free tiers of Render or Koyeb, because they lose the SQLite file.
+## Backups
 
-## Configuration for a deployed instance
+The free plan has **no backups**. Take a dump yourself, before every migration and on a schedule you can keep. This needs Docker and writes into the current folder:
 
-These are server-side environment variables; see the README for the full list. Never prefix them with `NEXT_PUBLIC_`.
+```powershell
+$env:PGURL = "<admin URL>"
+docker run --rm -e PGURL -v "${PWD}:/backup" postgres:17 sh -c 'pg_dump -Fc -n skillforge -f /backup/skillforge-prod.dump -d $PGURL'
+Remove-Item Env:PGURL
+```
 
-| Variable | Deployed value |
-| --- | --- |
-| `NODE_ENV` | `production` (`npm start` sets it) |
-| `SKILLFORGE_DATABASE_URL` | `file:/data/skillforge.db`, on the persistent volume. On a local computer, keep the default. |
-| `SKILLFORGE_ALLOWED_HOSTS` | The host names people open the app by, comma-separated. `localhost` and IP addresses are always allowed; any other name gets a 403. |
-| `SKILLFORGE_AI_PROVIDER` | `none` to start. `gemini` or `anthropic` only after the owner decides (below). |
-| `SKILLFORGE_GEMINI_API_KEY` or `SKILLFORGE_ANTHROPIC_API_KEY` | Set as the host's secret, never in a file in the repository |
-| `SKILLFORGE_GEMINI_MODEL` | Optional. The code default is `gemini-3.8-flash`. |
-| `SKILLFORGE_GEMINI_THINKING_LEVEL` | Optional. The default is `low`; use `default` for a model without thinking levels. |
-| `SKILLFORGE_ANTHROPIC_MODEL` | Required for `anthropic`. There is no default. |
-| `SKILLFORGE_AI_DAILY_CAP`, `SKILLFORGE_AI_DAILY_CAP_PER_LEARNER`, `SKILLFORGE_AI_DAILY_BUDGET_USD` | Keep them low (the defaults are 150 calls, 25 per Learner and an estimated 3.00 USD a day). While the budget is above 0 (the default), a real provider needs `SKILLFORGE_AI_PRICES` for its model, or AI is unavailable. They are the install's spending guards; the figures are estimates, not a bill. |
-| `SKILLFORGE_AI_MAX_CONCURRENT_PER_LEARNER`, `SKILLFORGE_AI_MAX_CONCURRENT` | Optional; the defaults are 1 and 3. |
-| `SKILLFORGE_AI_DISABLED` | Set to `1` to pause AI everywhere (any value other than `0` also pauses it). The database flag `skillforge.ai_control` does the same without a redeploy. |
-| `SKILLFORGE_AI_PREFETCH` | Leave unset (off) in production. |
-| `SKILLFORGE_AI_PRICES` | Required for `gemini` or `anthropic` while the budget is above 0 (the default). For example: `SKILLFORGE_AI_PRICES={"claude-sonnet-5-5":{"inputPerMTok":2,"outputPerMTok":10}}`. Take the figures from the provider's pricing page. |
-| `SKILLFORGE_AI_FIXTURE_ENABLED`, `SKILLFORGE_OFFER_SAMPLE` | Leave unset. They are test-only. |
+The dump holds users' learning data: store it privately, never in this repository (`*.dump` is git-ignored). It covers the `skillforge` schema, not Supabase Auth's own users. Restoring (`pg_restore --clean --if-exists` with the admin URL) overwrites data, so try it on the staging project first. This command has not been run against a hosted project.
 
-## Before the first deployment
+## Rollback
 
-1. **Decisions for the owner** (listed below).
-2. **Back up the database.** Copy `data/skillforge.db` while the app is stopped, or use the host's volume snapshots. There is no export feature.
-3. **Security headers.**
-   - `next.config.ts` already sends `X-Frame-Options: DENY`, `Content-Security-Policy: frame-ancestors 'none'`, `X-Content-Type-Options: nosniff` and `Referrer-Policy: strict-origin-when-cross-origin`, and it hides `X-Powered-By` (release-prep ticket 03).
-   - For a public deployment, still add:
-     - a script and style Content Security Policy, which needs Next.js nonce support
-     - HSTS
-   - `src/proxy.ts` already refuses unknown `Host` names, which stops DNS rebinding. It allows `localhost`, any IP address and the names in `SKILLFORGE_ALLOWED_HOSTS`.
-   - `next.config.ts` is an owner sign-off path.
-4. **Smoke test on the host:**
-   - start a Starter Tree, pass a Quest, and restart the server; the XP must still be there
-   - with AI configured, generate one Adventure and check that the Origin check doesn't return 403
-5. **Watch the logs.** AI failures are logged as `[skillforge:ai] generation of <kind> failed: <type>`, with no keys or provider bodies.
+- **Code:** in Vercel, use Instant Rollback to the previous production deployment (the free plan reaches only the one before). Then fix forward.
+- **Database:** migrations are forward-only. Write the next numbered migration to undo a change, or restore a dump.
+- **AI:** pause at once with `UPDATE skillforge.ai_control SET disabled = true;` in the Supabase SQL editor.
+- **A leaked secret:** rotate it at its source, update Vercel (and GitHub), and redeploy.
 
-## Decisions the owner needs to make
+## Free-plan limits
 
-1. **Who should reach the app:** only you (Stage 1), or other people (Stage 2, which needs authentication first).
-2. **Budget:** $0 on your own computer, or about $5 a month for an always-on host.
-3. **AI provider and model:**
-   - Gemini: pick the model id. The deprecations page names `gemini-3.6-flash` and `gemini-3.8-flash` as current stable Flash models; both show a free tier.
-   - Anthropic: pick the model id.
-   - Free tier or paid: Google's pricing page says free-tier content is used to improve Google's products and paid-tier content is not. Learner Goals and backgrounds would be sent.
-4. **The daily cap**, and later a per-Learner limit.
-5. **Backups:** how often, and where they're kept.
+Figures read from the providers' documentation on 2026-12-06; recheck before relying on them.
 
-## Sources
+- **Supabase Free:** 500 MB database, 50,000 monthly active users, 5 GB egress, 2 active projects, 200 pooler clients, no backups. A project **pauses after one week of low activity** and must be resumed by hand in the dashboard. The daily health cron makes one query to help prevent that; it is not a guarantee.
+- **Vercel Hobby:** non-commercial use only; functions up to 300 s; 1 million invocations and 4 hours of active CPU a month (going over pauses the account); cron at most once a day, at an approximate time.
 
-- Vercel Hobby plan: https://vercel.com/docs/plans/hobby
-- Render free tier: https://render.com/docs/free
-- Fly.io pricing: https://fly.io/docs/about/pricing/
-- Railway plans: https://docs.railway.com/pricing/plans
-- Koyeb volumes: https://www.koyeb.com/docs/reference/volumes
-- Turso pricing: https://turso.tech/pricing, and the acquisition news: https://supabase.com/blog/supabase-is-acquiring-turso
-- Tailscale Serve: https://tailscale.com/kb/1312/serve, and free plans: https://tailscale.com/kb/1154/free-plans
-- Gemini deprecations: https://ai.google.dev/gemini-api/docs/deprecations, and pricing: https://ai.google.dev/gemini-api/docs/pricing
+## Running privately instead
+
+To use it only yourself without any hosting, run it on your own computer and reach it with Tailscale Serve (HTTPS, which sign-in needs). Set `SKILLFORGE_ALLOWED_HOSTS` to the MagicDNS name and add `https://<name>/**` to Supabase's Redirect URLs. Don't use Tailscale Funnel, which makes it public.

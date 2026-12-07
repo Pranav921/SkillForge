@@ -33,7 +33,14 @@ describe("the source in src/", () => {
   });
 
   it("imports that module from no client code", () => {
-    const importers = sources.filter((s) => /from ["'][^"']*auth\/admin["']/.test(s.text));
-    expect(importers.map((s) => s.file)).toEqual(["app/account/delete/route.ts"]);
+    // Relative imports from inside server/ count too.
+    const importers = sources.filter((s) =>
+      /from ["']([^"']*auth\/admin|\.\/admin)["']/.test(s.text),
+    );
+    // The configuration check asks only whether the key is usable.
+    expect(importers.map((s) => s.file).sort()).toEqual([
+      "app/account/delete/route.ts",
+      "server/runtime-config.ts",
+    ]);
   });
 });

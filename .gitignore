@@ -25,6 +25,8 @@ next-env.d.ts
 *.db-shm
 *.sqlite
 *.sqlite3
+# database dumps hold users' data
+*.dump
 
 # raw AI responses kept by the manual evaluation command (opt-in)
 /evaluation-raw/

@@ -6,7 +6,7 @@ import { createClient } from "@supabase/supabase-js";
 import { loadAuthConfig, type AuthEnv } from "./config";
 import { forgetTestUser } from "./test-provider";
 
-const SECRET_KEY_ENV = "SUPABASE_SECRET_KEY";
+export const SECRET_KEY_ENV = "SUPABASE_SECRET_KEY";
 
 /** The part of the Auth Admin API used here; tests inject a fake. */
 export interface AuthAdminClient {
@@ -15,6 +15,15 @@ export interface AuthAdminClient {
       deleteUser(id: string): Promise<{ error: { code?: string } | null }>;
     };
   };
+}
+
+/**
+ * True when the secret key is missing or cannot be one (a publishable key, or
+ * text with spaces). The key is not returned, so only this module holds it.
+ */
+export function secretKeyProblem(env: AuthEnv = process.env): boolean {
+  const key = env[SECRET_KEY_ENV]?.trim();
+  return !key || /\s/.test(key) || key.startsWith("sb_publishable_");
 }
 
 export interface DeleteAuthUserOptions {

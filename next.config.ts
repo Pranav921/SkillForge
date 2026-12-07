@@ -1,8 +1,8 @@
 import type { NextConfig } from "next";
 
 // Basic anti-framing and sniffing headers, sent on every response. The CSP holds
-// this one directive only: a script or style policy needs nonce support and
-// belongs to a public deployment (docs/DEPLOYMENT.md).
+// this one directive only: a script or style policy needs nonce support and is a
+// recorded follow-up (docs/SECURITY.md).
 const SECURITY_HEADERS = [
   { key: "X-Frame-Options", value: "DENY" },
   { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
@@ -10,9 +10,18 @@ const SECURITY_HEADERS = [
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
 ];
 
+/** Production only: browsers must keep using HTTPS (they ignore it over HTTP). */
+const HSTS = { key: "Strict-Transport-Security", value: "max-age=63072000" };
+
 const nextConfig: NextConfig = {
   poweredByHeader: false,
-  headers: async () => [{ source: "/:path*", headers: SECURITY_HEADERS }],
+  headers: async () => [
+    {
+      source: "/:path*",
+      headers:
+        process.env.NODE_ENV === "production" ? [...SECURITY_HEADERS, HSTS] : SECURITY_HEADERS,
+    },
+  ],
   // Browser tests use their own build folder. Next.js allows one `next dev`
   // per folder, so this lets a manual dev server and the tests run together.
   distDir: process.env.SKILLFORGE_DIST_DIR || ".next",

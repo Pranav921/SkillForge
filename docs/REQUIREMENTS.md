@@ -30,7 +30,7 @@ Decisions reached in requirements discovery, building on the original project br
 - **Creating an Adventure:**
   - The Learner enters a Goal (required, up to 120 characters), a Starting Difficulty (required), and optional background and aim (up to 300 characters).
   - The AI may return a structured refusal ("too vague", "not a learnable skill", "unsafe"), which is shown in place of a tree.
-- **MVP scope:** the MVP is done when the full app runs locally with one command. Public deployment is outside milestones M0–M6 and needs separate approval after the local MVP is verified. Until then, no hosted authentication, anonymous browser sessions or hosted database configuration is built.
+- **MVP scope:** the MVP is done when the full app runs locally with one command. Public deployment is outside milestones M0–M6 and needs separate approval after the local MVP is verified. Until then, no hosted authentication, anonymous browser sessions or hosted database configuration is built. The later public release added sign-in and hosted configuration ([ADR-0004](adr/0004-supabase-and-vercel.md)); deploying still needs the owner's approval.
 
 ## Architecture (Round 2)
 
@@ -38,12 +38,12 @@ Decisions reached in requirements discovery, building on the original project br
   - Graph validation, progression and XP rules are framework-free domain functions that can be tested on their own.
   - There is no Python in the MVP.
 - **Persistence:**
-  - libSQL with Drizzle, SQLite-compatible local storage and committed migrations.
-  - It must stay compatible with a free hosted libSQL database (Turso) later.
+  - PostgreSQL with Drizzle and committed, hand-written SQL migrations, run by a command and never by the app ([ADR-0004](adr/0004-supabase-and-vercel.md)).
+  - Local development and tests use PostgreSQL in Docker; a hosted deployment uses Supabase. Row-level security applies to the app's role ([ADR-0005](adr/0005-rls-app-role-and-learner-identity.md)).
 - **Learner ownership** ([ADR-0002](adr/0002-learner-ownership-from-day-one.md)):
   - Every Adventure belongs to a Learner, and server-side queries enforce that ownership.
   - The server never trusts a Learner ID sent by the client.
-  - Anonymous sessions in a public deployment must be securely identified.
+  - A Learner is a person signed in with Google or GitHub ([ADR-0007](adr/0007-oauth-only-sign-in-and-test-auth-provider.md)). There are no anonymous sessions.
 - **AI providers:** there are four, and the provider is chosen only by server configuration, never by a request or the UI.
   - **`none`** is the default and needs no configuration at all. It offers Starter Trees only, and free-text Goals are disabled with an explanation.
   - **`gemini`** is free-tier generation, used when available.
@@ -75,8 +75,8 @@ Decisions reached in requirements discovery, building on the original project br
   - A Gemini key in a Google Cloud project with billing enabled is billed.
   - For `anthropic`, the dollar ceiling is a spend limit, or prepaid credit with auto-reload off, set in the Claude Console.
 - **Public deployment:**
-  - It must stay possible on zero-subscription hosting (Vercel Hobby plus Turso).
-  - AI generation stays disabled there unless usage protections are separately approved.
+  - It must stay possible on zero-subscription hosting (Vercel Hobby plus Supabase Free).
+  - AI generation stays disabled there until the owner approves enabling it with the usage limits ([ADR-0006](adr/0006-database-backed-ai-limits-and-leases.md)) in place.
 - **Bootstrap (Milestone 0):**
   - Done in the main session, outside efficient-dev, only after the plan is approved.
   - Install only what the foundation needs.
@@ -226,7 +226,7 @@ Decide these when the AI milestone starts:
 - **Anthropic structured output:** confirm that the AI SDK's Anthropic provider gets structured output in a way current Claude models accept. Some newer Claude models reject a request that forces the model to call a specific tool.
 - **Anthropic refusal fallback:** decide whether to enable Anthropic's server-side refusal fallback. It stays within paid Claude models, so it isn't a free-to-paid fallback, but it can change which model, and which price, serves a request.
 
-Decide these in the public-demo milestone, with separate approval: hosting, anonymous sessions, abuse protection, and whether AI is on at all.
+Hosting and sign-in are decided ([ADR-0004](adr/0004-supabase-and-vercel.md), [ADR-0007](adr/0007-oauth-only-sign-in-and-test-auth-provider.md)). Still open before a public deployment: abuse protection beyond the AI limits, and whether AI is on at all.
 
 ## Before release (owner sign-off)
 

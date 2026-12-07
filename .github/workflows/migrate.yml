@@ -1,0 +1,29 @@
+name: Migrate production database
+
+# Started by hand only (Actions tab). Never on a push or a pull request.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: migrate-production
+  cancel-in-progress: false
+
+jobs:
+  migrate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Holds the secret; require a reviewer on this environment.
+    environment: production
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run db:migrate
+        env:
+          SKILLFORGE_DATABASE_ADMIN_URL: ${{ secrets.SKILLFORGE_DATABASE_ADMIN_URL }}

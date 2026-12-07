@@ -41,6 +41,55 @@ describe("scan-client-secrets script", () => {
   });
 });
 
+describe("scan-client-secrets --build (npm run scan:secrets)", () => {
+  // A stand-in for `next build` that writes one client file.
+  async function fakeNext(name: string, body: string) {
+    const cwd = path.join(dir, name);
+    const bin = path.join(cwd, "node_modules", "next", "dist", "bin");
+    await mkdir(bin, { recursive: true });
+    await writeFile(
+      path.join(bin, "next"),
+      `const fs = require("node:fs");
+       fs.mkdirSync(".next/static", { recursive: true });
+       fs.mkdirSync(".next/server/app", { recursive: true });
+       ${body}`,
+    );
+    return cwd;
+  }
+  const build = (cwd: string) =>
+    spawnSync(process.execPath, [SCRIPT, "--build"], { cwd, encoding: "utf8" });
+
+  it("passes when no secret setting reaches the client output", async () => {
+    const cwd = await fakeNext("fake-clean", `fs.writeFileSync(".next/static/a.js", "hi");`);
+    expect(build(cwd).status).toBe(0);
+  });
+
+  it.each([
+    "SKILLFORGE_DATABASE_ADMIN_URL",
+    "SKILLFORGE_DATABASE_URL",
+    "SKILLFORGE_APP_DB_PASSWORD",
+    "SUPABASE_SECRET_KEY",
+    "CRON_SECRET",
+    "SKILLFORGE_ANTHROPIC_API_KEY",
+    "SKILLFORGE_GEMINI_API_KEY",
+  ])("fails when the build leaks %s, without printing it", async (name) => {
+    const cwd = await fakeNext(
+      `fake-${name}`,
+      `fs.writeFileSync(".next/static/leak.js", process.env.${name});`,
+    );
+    const r = build(cwd);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("leak.js");
+    // Every sentinel holds this marker; no value may be echoed.
+    expect(r.stdout + r.stderr).not.toContain("SENTINEL-");
+  });
+
+  it("exits 2 when the build fails", async () => {
+    const cwd = await fakeNext("fake-broken", "process.exit(1);");
+    expect(build(cwd).status).toBe(2);
+  });
+});
+
 describe("scan-client-secrets default build layout", () => {
   // Builds a fake `.next` folder in its own working directory.
   async function fakeBuild(name: string, files: Record<string, string>) {

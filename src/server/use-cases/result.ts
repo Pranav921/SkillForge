@@ -4,6 +4,7 @@ import type { Tx } from "../db/client";
 import type { Learner } from "../learner";
 
 export type UseCaseErrorCode =
+  | "unauthenticated"
   | "invalid_input"
   | "not_found"
   | "starter_tree_invalid"

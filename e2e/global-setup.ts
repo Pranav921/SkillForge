@@ -1,17 +1,21 @@
-import type { FullConfig } from "@playwright/test";
+import { chromium, expect, type FullConfig } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { E2E_USER, savedCookies, submitTestSignIn } from "./auth-state";
 import { missingClassSelectors } from "./stylesheet";
 
 /**
  * The dev server compiles a route on its first request, which can take about
- * 30 seconds. Request each route once, and read the whole response, before any
- * test runs. The ids below do not exist, so nothing is written to the database.
- * The generation endpoint only accepts POST, so the GET is answered with 405
- * after the route has compiled and nothing runs.
+ * 30 seconds. Request each route once, signed in, and read the whole response,
+ * before any test runs. The ids below do not exist, so only the signed-in
+ * Learner is written to the database. The generation endpoint only accepts POST,
+ * so the GET is answered with 405 after the route has compiled and nothing runs.
  */
 const WARM_UP_ROUTES = [
   "/",
+  "/sign-in",
+  "/account",
+  "/auth/callback",
   "/adventures/warm-up",
   "/adventures/warm-up/skills/warm-up",
   "/adventures/warm-up/boss",
@@ -24,6 +28,21 @@ const WARM_UP_ROUTES = [
 async function fetchText(url: string | URL) {
   const response = await fetch(url, { signal: AbortSignal.timeout(120_000) });
   return response.text();
+}
+
+/** Signs the tests' user in through the test provider and saves the browser state. */
+async function signIn(baseURL: string, stateFile: string) {
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ baseURL });
+    page.setDefaultTimeout(120_000);
+    await page.goto("/sign-in");
+    await submitTestSignIn(page, E2E_USER);
+    await expect(page.getByTestId("header-level")).toBeVisible({ timeout: 120_000 });
+    await page.context().storageState({ path: stateFile });
+  } finally {
+    await browser.close();
+  }
 }
 
 /**
@@ -47,18 +66,24 @@ async function checkStylesAreCurrent(baseURL: string) {
 }
 
 export default async function globalSetup(config: FullConfig) {
-  const baseURLs = config.projects.map((p) => p.use.baseURL);
-  if (baseURLs.some((url) => !url)) throw new Error("baseURL is not configured.");
   // Each project has its own server, warmed side by side.
   await Promise.all(
-    baseURLs.map(async (baseURL) => {
+    config.projects.map(async ({ use: { baseURL, storageState } }) => {
+      if (!baseURL || typeof storageState !== "string") {
+        throw new Error("baseURL and storageState must be configured.");
+      }
+      await signIn(baseURL, storageState);
+      const cookie = savedCookies(storageState)
+        .map(({ name, value }) => `${name}=${value}`)
+        .join("; ");
       for (const route of WARM_UP_ROUTES) {
         const response = await fetch(new URL(route, baseURL), {
+          headers: { cookie },
           signal: AbortSignal.timeout(120_000),
         });
         await response.text();
       }
-      await checkStylesAreCurrent(baseURL!);
+      await checkStylesAreCurrent(baseURL);
     }),
   );
 }

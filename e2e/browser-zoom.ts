@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { chromium, expect, type Page } from "@playwright/test";
+import { authStateFile, savedCookies } from "./auth-state";
 
 // A browser at real page zoom, as a learner sets it. A resized viewport is not the
 // same: zoom also changes `devicePixelRatio` and keeps the window's size.
@@ -40,6 +41,8 @@ export async function openZoomedBrowser(
     rmSync(userData, { recursive: true, force: true, maxRetries: 5 });
   };
   try {
+    // A persistent context takes no storage state, so it is signed in here.
+    await context.addCookies(savedCookies(authStateFile(new URL(baseURL).port)));
     const page = context.pages()[0] ?? (await context.newPage());
     await page.addLocatorHandler(page.locator("dialog.level-up[open]"), async (dialog) => {
       await dialog.getByRole("button", { name: "Close" }).click();

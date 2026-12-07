@@ -7,6 +7,7 @@ import { progressText } from "@/domain/progress-text";
 import { APP_NAME, pageTitle } from "@/lib/app-info";
 import { getAiRuntime } from "@/server/ai/instance";
 import { FAILURE_MESSAGES } from "@/server/ai/pipeline";
+import { getCurrentUser } from "@/server/auth/session";
 import { getUseCaseContext } from "@/server/context";
 import { getDashboard, type DashboardNextStep } from "@/server/use-cases/adventures";
 import {
@@ -21,7 +22,10 @@ import { LocalDate, LocalTime } from "./local-time";
 import { StartButton } from "./start-button";
 import { TermTip } from "./term-tip";
 
-export const metadata: Metadata = { title: pageTitle("Your Adventures") };
+export async function generateMetadata(): Promise<Metadata> {
+  await connection();
+  return { title: (await getCurrentUser()) ? pageTitle("Your Adventures") : APP_NAME };
+}
 
 /** A Conquered Adventure has nothing to continue. */
 const REVIEW_LABEL = "Review the Skill Tree";
@@ -42,11 +46,36 @@ function nextStepText(next: DashboardNextStep): string {
 export default function Home() {
   return (
     <main className="flex flex-1 flex-col gap-8 p-8">
+      <Suspense fallback={<p>Loading…</p>}>
+        <HomeBySignIn />
+      </Suspense>
+    </main>
+  );
+}
+
+/** The Dashboard for a signed-in Learner; otherwise a short public page. */
+async function HomeBySignIn() {
+  await connection();
+  if (!(await getCurrentUser())) {
+    return (
+      <>
+        <h1>{APP_NAME}</h1>
+        <p className="-mt-4">
+          Turn something you want to learn into an Adventure: a Skill Tree of Quests.
+        </p>
+        <Link href="/sign-in" className="btn btn-primary self-start">
+          Sign in
+        </Link>
+      </>
+    );
+  }
+  return (
+    <>
       <h1 className="text-balance">Learn one Quest at a time</h1>
       <Suspense fallback={<p>Loading Adventures…</p>}>
         <AdventuresDashboard />
       </Suspense>
-    </main>
+    </>
   );
 }
 

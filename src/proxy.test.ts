@@ -32,7 +32,7 @@ const passed = (response: Response) => response.headers.get("x-middleware-next")
 
 describe("the Host check", () => {
   it.each(REQUESTS)("refuses a foreign Host for %s", async (_name, method, path, headers) => {
-    const response = send("evil.example", method, path, headers);
+    const response = await send("evil.example", method, path, headers);
 
     expect(response.status).toBe(403);
     expect(passed(response)).toBe(false);
@@ -50,9 +50,9 @@ describe("the Host check", () => {
     "192.168.1.20:3000",
     "100.101.102.103:3000",
     "[fd7a:115c:a1e0::1]:3000",
-  ])("allows %s", (host) => {
+  ])("allows %s", async (host) => {
     for (const [, method, path, headers] of REQUESTS) {
-      expect(passed(send(host, method, path, headers))).toBe(true);
+      expect(passed(await send(host, method, path, headers))).toBe(true);
     }
   });
 
@@ -66,25 +66,54 @@ describe("the Host check", () => {
     "[::1].evil.example",
     "999.1.1.1",
     "",
-  ])("refuses %j", (host) => {
-    expect(send(host).status).toBe(403);
+  ])("refuses %j", async (host) => {
+    expect((await send(host)).status).toBe(403);
   });
 
-  it("refuses a request without a Host header", () => {
-    expect(send(undefined).status).toBe(403);
+  it("refuses a request without a Host header", async () => {
+    expect((await send(undefined)).status).toBe(403);
   });
 
-  it("allows only the names listed in the setting", () => {
+  it("allows only the names listed in the setting", async () => {
     const name = "my-pc.tail1234.ts.net";
-    expect(send(`${name}:3000`).status).toBe(403);
+    expect((await send(`${name}:3000`)).status).toBe(403);
 
     vi.stubEnv(ENV.allowedHosts, ` other.example , ${name.toUpperCase()},`);
 
-    expect(passed(send(`${name}:3000`))).toBe(true);
-    expect(passed(send(name))).toBe(true);
-    expect(passed(send("other.example"))).toBe(true);
-    expect(send("evil.example").status).toBe(403);
-    expect(send(`sub.${name}`).status).toBe(403);
-    expect(send("").status).toBe(403);
+    expect(passed(await send(`${name}:3000`))).toBe(true);
+    expect(passed(await send(name))).toBe(true);
+    expect(passed(await send("other.example"))).toBe(true);
+    expect((await send("evil.example")).status).toBe(403);
+    expect((await send(`sub.${name}`)).status).toBe(403);
+    expect((await send("")).status).toBe(403);
+  });
+});
+
+describe("the Host check on Vercel", () => {
+  const OWN = {
+    VERCEL_URL: "skillforge-abc123.vercel.app",
+    VERCEL_BRANCH_URL: "skillforge-git-main.vercel.app",
+    VERCEL_PROJECT_PRODUCTION_URL: "skillforge.example",
+  };
+  const stub = (env: Record<string, string>) => {
+    for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
+  };
+
+  it("allows the deployment's own host names and the listed ones, and no others", async () => {
+    stub({ ...OWN, VERCEL: "1", [ENV.allowedHosts]: "custom.example" });
+
+    for (const host of [...Object.values(OWN), "custom.example"]) {
+      expect(passed(await send(host)), host).toBe(true);
+    }
+    for (const host of ["evil.example", "other.vercel.app", `sub.${OWN.VERCEL_URL}`]) {
+      expect((await send(host)).status, host).toBe(403);
+    }
+  });
+
+  it("ignores those variables off Vercel", async () => {
+    stub({ ...OWN, VERCEL: "" });
+    for (const host of Object.values(OWN)) {
+      expect((await send(host)).status, host).toBe(403);
+    }
   });
 });

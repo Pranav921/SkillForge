@@ -37,6 +37,10 @@ function send(url: URL, { method = "GET", headers, body }: Sent) {
   });
 }
 
+/** The signed-in browser's cookies, as a request header. */
+const cookieHeader = async (page: Page) =>
+  (await page.context().cookies()).map(({ name, value }) => `${name}=${value}`).join("; ");
+
 /** The headers of a same-origin request to this Host name. */
 const from = (host: string) => ({ host, origin: `http://${host}` });
 
@@ -71,10 +75,12 @@ test("refuses a foreign Host for a page and allows local names and IP addresses"
 test("a foreign Host cannot generate an Adventure", async ({ page, baseURL }) => {
   const url = new URL("/api/adventures/generate", baseURL);
   const goal = "Host check fixture:valid-tree";
+  // Signed in, so only the Host check can refuse it.
+  const cookie = await cookieHeader(page);
   const post = (host: string) =>
     send(url, {
       method: "POST",
-      headers: { ...from(host), "content-type": "application/json" },
+      headers: { ...from(host), cookie, "content-type": "application/json" },
       body: Buffer.from(JSON.stringify({ goal, startingDifficulty: "Beginner" })),
     });
   const before = await listed(page, goal);
@@ -103,10 +109,12 @@ test("a foreign Host cannot run a server action", async ({ page, baseURL }) => {
   await page.getByRole("button", { name: new RegExp(`^Start ${title}`) }).click();
   await expect.poll(() => action).toBeDefined();
   await page.unroute("**/*");
+  // `request.headers()` leaves the cookies out.
+  const cookie = await cookieHeader(page);
   const replay = (host: string) =>
     send(url, {
       method: "POST",
-      headers: { ...action!.headers, ...from(host) },
+      headers: { ...action!.headers, ...from(host), cookie },
       body: action!.body,
     });
 

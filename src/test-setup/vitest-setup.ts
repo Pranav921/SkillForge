@@ -5,7 +5,9 @@ import { installNetworkGuard } from "./network-guard";
 installNetworkGuard();
 
 // Tests choose their AI configuration explicitly. Never inherit a developer's
-// provider choice or API key from the shell.
+// provider choice or API key from the shell, or their auth provider settings.
 for (const name of Object.keys(process.env)) {
-  if (/^SKILLFORGE_(AI_|GEMINI_|ANTHROPIC_)/.test(name)) delete process.env[name];
+  if (/^(SKILLFORGE_(AI_|GEMINI_|ANTHROPIC_|AUTH_)|NEXT_PUBLIC_SUPABASE_)/.test(name)) {
+    delete process.env[name];
+  }
 }

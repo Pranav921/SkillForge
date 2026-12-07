@@ -35,6 +35,8 @@ playwright-report/
 /ui-evidence/
 test-results/
 /playwright/.cache/
+# signed-in browser state the tests save
+/e2e/.auth/
 
 # Python tooling (efficient-dev runs here)
 .venv/

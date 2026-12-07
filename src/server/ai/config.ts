@@ -74,7 +74,7 @@ export const DEFAULTS = {
 /** The one value of `SKILLFORGE_AI_PREFETCH` that turns prefetching on. */
 export const PREFETCH_NEXT_SKILL = "next-skill";
 
-/** Environment variables that mark a hosted deployment. `fixture` is refused there. */
+/** Environment variables that mark a hosted deployment. Test-only providers are refused there. */
 const HOSTED_ENV_MARKERS = [
   "VERCEL",
   "VERCEL_ENV",
@@ -245,7 +245,8 @@ function readPrices(
   }
 }
 
-function hostedEnvironment(env: AiEnv): boolean {
+/** Shared with the test-only auth provider, which is refused in the same places. */
+export function hostedEnvironment(env: AiEnv): boolean {
   return HOSTED_ENV_MARKERS.some((name) => trimmed(env[name]) !== undefined);
 }
 

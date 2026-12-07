@@ -1,5 +1,5 @@
 import { getAiRuntime } from "@/server/ai/instance";
-import { getUseCaseContext } from "@/server/context";
+import { routeContext } from "@/server/auth/route";
 import { guardJsonRequest } from "@/server/request-guard";
 import { generateAdventure } from "@/server/use-cases/generate-adventure";
 
@@ -8,13 +8,17 @@ import { generateAdventure } from "@/server/use-cases/generate-adventure";
 // pipeline, which passes it to the provider. The Learner is resolved here on
 // the server and the provider comes from server configuration; neither is read
 // from the request body. The guard rejects cross-origin, non-JSON and oversized
-// requests before anything else runs.
+// requests before anything else runs; a signed-out request then gets 401 before
+// any database or AI work.
 
 export async function POST(request: Request) {
   const guarded = await guardJsonRequest(request);
   if (!guarded.ok) return guarded.response;
 
-  const result = await generateAdventure(await getUseCaseContext(), guarded.body, {
+  const session = await routeContext();
+  if (!session.ok) return session.response;
+
+  const result = await generateAdventure(session.ctx, guarded.body, {
     runtime: await getAiRuntime(),
     abortSignal: request.signal,
   });

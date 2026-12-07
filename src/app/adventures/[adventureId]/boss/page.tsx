@@ -7,7 +7,8 @@ import { CONQUERED_XP, levelForXp } from "@/domain/progression";
 import { pageTitle } from "@/lib/app-info";
 import { getAiRuntime } from "@/server/ai/instance";
 import { FAILURE_MESSAGES } from "@/server/ai/pipeline";
-import { getUseCaseContext } from "@/server/context";
+import { getCurrentUser } from "@/server/auth/session";
+import { getUseCaseContext, requirePageContext } from "@/server/context";
 import { getAdventure, getDashboard } from "@/server/use-cases/adventures";
 import {
   getBossAttemptHistory,
@@ -34,6 +35,8 @@ type Props = PageProps<"/adventures/[adventureId]/boss">;
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   await connection();
   const { adventureId } = await params;
+  // Signed out, the page redirects; nothing is read for the title.
+  if (!(await getCurrentUser())) return { title: pageTitle("Sign in") };
   const tree = await getAdventure(await getUseCaseContext(), { adventureId });
   return {
     title: tree.ok
@@ -63,7 +66,7 @@ export default function BossQuestPage({ params }: Props) {
 async function BossQuest({ params }: { params: Props["params"] }) {
   await connection();
   const { adventureId } = await params;
-  const ctx = await getUseCaseContext();
+  const ctx = await requirePageContext(`/adventures/${encodeURIComponent(adventureId)}/boss`);
   // Content that exists is only read; an unlocked Boss Quest without content
   // has it generated now.
   const runtime = await getAiRuntime().catch(() => undefined);

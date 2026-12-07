@@ -2,7 +2,7 @@
 
 **Turn something you want to learn into a game-like skill tree.** Pick a ready-made Starter Tree, or describe a Goal and let an AI model build one. Then learn one Skill at a time: a short Lesson, then a Quest you have to pass before the next Skills unlock. Passing Quests earns XP and Levels; beating the Boss Quest conquers the Adventure.
 
-**Status:** a complete personal project that runs on your own computer for one learner. It isn't deployed and has no sign-in, so it isn't suitable for a public or shared server (see [Limitations](#limitations)). It works fully without AI. AI generation was tested with real Claude Sonnet 5.5 calls on a small sample.
+**Status:** a complete personal project that runs on your own computer. It has sign-in with Google or GitHub, but it isn't deployed or yet verified for a public or shared server (see [Limitations](#limitations)). It works fully without AI. AI generation was tested with real Claude Sonnet 5.5 calls on a small sample.
 
 <p align="center">
   <img src="docs/screenshots/first-visit.png" alt="First visit: a welcome that explains the app, with small explanations for its terms, and the Starter Trees" width="49%">
@@ -77,6 +77,22 @@ npm run db:setup-app-role     # lets the least-privileged skillforge_app role lo
 
 The app connects only as `skillforge_app`; the admin URL is for those two commands only. `skillforge-app-local-test-only` is the local-only password the tests also give that role (a role's password is cluster-wide), so running tests never breaks a running dev server. A hosted database uses its own password.
 
+**Sign-in (needed to use the app):** people sign in with Google or GitHub through [Supabase Auth](https://supabase.com/docs/guides/auth). Create a Supabase project, turn on those two providers, add `<your app's address>/auth/callback` to its allowed redirect URLs, and set in `.env.local`:
+
+```
+NEXT_PUBLIC_SUPABASE_URL=<your project URL>
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=<your publishable key>
+```
+
+Only the publishable key is used; never put a secret key there. Without these settings the app runs, the sign-in page says sign-in isn't configured, and everything else stays closed.
+
+To try the app on your own computer without a Supabase project, use the **test-only** provider, which signs in anyone under any name with no password. Set both lines and run `npm run dev`; it is refused in a production build and on a hosting service.
+
+```
+SKILLFORGE_AUTH_PROVIDER=test
+SKILLFORGE_AUTH_TEST_ENABLED=1
+```
+
 **Production (recommended for using the app):**
 
 ```powershell
@@ -105,7 +121,7 @@ npx next start --hostname 0.0.0.0     # then open http://<this computer's IP>:30
 ```
 
 - The app answers only to `localhost` or an IP address; any other host name gets a 403, which blocks DNS rebinding by hostile websites. To open it by name (for example a Tailscale MagicDNS name), list the name in `SKILLFORGE_ALLOWED_HOSTS`.
-- **Warning:** there is no sign-in, so anyone who can reach it shares (and can change or delete) the single learner's progress and uses the daily AI cap. `docs/DEPLOYMENT.md` describes a private alternative using Tailscale.
+- **Warning:** anyone who can reach it and sign in gets their own progress and uses the shared daily AI cap. Never use the test-only auth provider on a server others can reach. `docs/DEPLOYMENT.md` describes a private alternative using Tailscale.
 
 ### A separate database for trying things
 
@@ -155,7 +171,7 @@ Remove-Item Env:SKILLFORGE_EVAL_CONFIRM
 <details>
 <summary>All settings</summary>
 
-All settings are server-side environment variables, and none is needed to run the app. Put them in `.env.local`, which git ignores; `.env.example` has every one with a placeholder.
+All settings are environment variables read on the server. Apart from the database and sign-in, none is needed to run the app. Put them in `.env.local`, which git ignores; `.env.example` has every one with a placeholder.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
@@ -163,7 +179,11 @@ All settings are server-side environment variables, and none is needed to run th
 | `SKILLFORGE_DATABASE_ADMIN_URL` | unset | PostgreSQL owner/admin URL, used only by `npm run db:migrate` and `npm run db:setup-app-role`; never by the app. Local example: `postgres://postgres:postgres@127.0.0.1:54329/postgres` (the `compose.yaml` database; these credentials are local-only). |
 | `SKILLFORGE_APP_DB_PASSWORD` | unset | Password `npm run db:setup-app-role` gives the least-privileged `skillforge_app` login. Read only by that command; choose any local value, for example `local-dev-only`. |
 | `SKILLFORGE_TEST_DATABASE_ADMIN_URL` | `postgres://postgres:postgres@127.0.0.1:54329/postgres` | PostgreSQL admin URL the tests use to create a fresh database per test. Start the database with `npm run db:up` first. |
-| `SKILLFORGE_ALLOWED_HOSTS` | unset | Extra host names the app answers to, comma-separated and without ports, such as a Tailscale MagicDNS name. `localhost` and IP addresses are always allowed. |
+| `SKILLFORGE_ALLOWED_HOSTS` | unset | Extra host names the app answers to, comma-separated and without ports, such as a Tailscale MagicDNS name. `localhost` and IP addresses are always allowed, and on Vercel the deployment's own host names. |
+| `NEXT_PUBLIC_SUPABASE_URL` | unset | Your Supabase project URL, for sign-in. |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | unset | The project's publishable key. Never a secret key. |
+| `SKILLFORGE_AUTH_PROVIDER` | `supabase` | `supabase`, or `test` for the test-only provider. |
+| `SKILLFORGE_AUTH_TEST_ENABLED` | unset | Must be `1` for the `test` provider, which is also refused in a production build and on a hosting service. |
 | `SKILLFORGE_AI_PROVIDER` | `none` | `none`, `gemini`, `anthropic` or `fixture`. |
 | `SKILLFORGE_GEMINI_API_KEY` | unset | Required for `gemini`. |
 | `SKILLFORGE_GEMINI_MODEL` | `gemini-3.8-flash` | Gemini model. |
@@ -258,7 +278,7 @@ npm run test:e2e                  # 162 Playwright browser tests, about 30–40 
 
 ## Limitations
 
-- **One learner, no authentication, local only.** Don't expose it to a network you don't trust; [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) explains what a public deployment would need first.
+- **Not yet verified for public use.** Sign-in hasn't been tried against a real Supabase project, and there is no account deletion. Don't expose it to a network you don't trust; [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) explains what a public deployment would need first.
 - **AI-generated content can contain factual mistakes.** Claude produced valid content for all 3 normal Goals of a small evaluation (and correctly refused a vague one) and taught an Adventure end to end, but a chess Lesson stated a wrong pawn structure; a prompt change fixed it in a small sample. Quiz distractors and Lesson formatting improved with measured prompt changes, but distractor quality still varies. Check important facts against a trusted source.
 - **Single process.** The daily AI cap is per install, and simultaneous first opens are merged within one server process only.
 - **Self-reported Practical Quests** rely on the learner's honesty.

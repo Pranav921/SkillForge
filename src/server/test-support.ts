@@ -252,6 +252,9 @@ function openOwnerWithSearchPath(adminUrl: string): Database {
   return openDatabase(url.toString(), { max: 4 });
 }
 
+/** The one Learner most use-case tests act as. */
+export const LOCAL_LEARNER_ID = "local";
+
 /**
  * A context for the server-resolved (local) Learner, on the app-role
  * connection. `db` is the owner database of `createTestDatabase()`.
@@ -259,7 +262,7 @@ function openOwnerWithSearchPath(adminUrl: string): Database {
 export async function localContext(db: AppDb): Promise<UseCaseContext> {
   const appDb = appDbOf.get(db);
   if (!appDb) throw new Error("localContext needs the db of createTestDatabase().");
-  return contextFor(appDb, await resolveLearner(appDb));
+  return contextFor(appDb, await resolveLearner(appDb, LOCAL_LEARNER_ID));
 }
 
 /**

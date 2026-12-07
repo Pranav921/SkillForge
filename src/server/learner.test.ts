@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { LOCAL_LEARNER_ID, resolveLearner } from "./learner";
+import { resolveLearner } from "./learner";
 import { learner } from "./db/schema";
 import { createTestDatabase, type TestDatabase } from "./test-support";
 
@@ -12,32 +12,29 @@ afterAll(async () => {
 });
 
 describe("resolveLearner", () => {
-  it("creates the single local Learner on first use and returns it afterwards", async () => {
+  it("creates the Learner on first use, storing only its id and creation time", async () => {
     expect(await t.db.select().from(learner)).toEqual([]);
-    const first = await resolveLearner(t.appDb);
-    const second = await resolveLearner(t.appDb);
-    expect(first.id).toBe(LOCAL_LEARNER_ID);
+    const first = await resolveLearner(t.appDb, "user-a");
+    const second = await resolveLearner(t.appDb, "user-a");
+    expect(first.id).toBe("user-a");
     expect(second).toEqual(first);
-    expect(await t.db.select().from(learner)).toHaveLength(1);
+    const rows = await t.db.select().from(learner);
+    expect(rows).toHaveLength(1);
+    expect(Object.keys(rows[0]).sort()).toEqual(["createdAt", "id"]);
   });
 
-  it("still returns the local Learner when another Learner exists", async () => {
-    await t.db
-      .insert(learner)
-      .values({ id: "someone-else", createdAt: new Date() });
-    expect((await resolveLearner(t.appDb)).id).toBe(LOCAL_LEARNER_ID);
+  it("gives each user id its own Learner", async () => {
+    expect((await resolveLearner(t.appDb, "user-b")).id).toBe("user-b");
+    expect((await resolveLearner(t.appDb, "user-a")).id).toBe("user-a");
+    expect(await t.db.select().from(learner)).toHaveLength(2);
   });
 
-  it("resolves safely when called concurrently", async () => {
-    const fresh = await createTestDatabase();
-    try {
-      const all = await Promise.all(
-        Array.from({ length: 5 }, () => resolveLearner(fresh.appDb)),
-      );
-      expect(new Set(all.map((l) => l.id))).toEqual(new Set([LOCAL_LEARNER_ID]));
-      expect(await fresh.db.select().from(learner)).toHaveLength(1);
-    } finally {
-      await fresh.cleanup();
-    }
+  it("resolves safely under simultaneous first requests", async () => {
+    const all = await Promise.all(
+      Array.from({ length: 8 }, () => resolveLearner(t.appDb, "user-c")),
+    );
+    expect(new Set(all.map((l) => l.id))).toEqual(new Set(["user-c"]));
+    expect(new Set(all.map((l) => l.createdAt.getTime())).size).toBe(1);
+    expect(await t.db.select().from(learner)).toHaveLength(3);
   });
 });

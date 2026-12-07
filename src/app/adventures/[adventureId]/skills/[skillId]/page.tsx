@@ -6,7 +6,8 @@ import { after, connection } from "next/server";
 import { pageTitle } from "@/lib/app-info";
 import { getAiRuntime } from "@/server/ai/instance";
 import { FAILURE_MESSAGES } from "@/server/ai/pipeline";
-import { getUseCaseContext } from "@/server/context";
+import { getCurrentUser } from "@/server/auth/session";
+import { getUseCaseContext, requirePageContext } from "@/server/context";
 import { getAdventure } from "@/server/use-cases/adventures";
 import {
   getAttemptHistory,
@@ -34,8 +35,10 @@ type Props = PageProps<"/adventures/[adventureId]/skills/[skillId]">;
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   await connection();
   const { adventureId, skillId } = await params;
+  // Signed out, the page redirects; nothing is read for the title.
+  if (!(await getCurrentUser())) return { title: pageTitle("Sign in") };
   const tree = await getAdventure(await getUseCaseContext(), { adventureId });
-  const skill = tree.ok ? tree.value.skills.find((s) => s.id === skillId) : undefined;
+  const skill =tree.ok ? tree.value.skills.find((s) => s.id === skillId) : undefined;
   return {
     title:
       tree.ok && skill
@@ -64,7 +67,9 @@ export default function QuestPage({ params }: Props) {
 async function Quest({ params }: { params: Props["params"] }) {
   await connection();
   const { adventureId, skillId } = await params;
-  const ctx = await getUseCaseContext();
+  const ctx = await requirePageContext(
+    `/adventures/${encodeURIComponent(adventureId)}/skills/${encodeURIComponent(skillId)}`,
+  );
   // The Adventure in the URL must own the Skill, or the page is not found.
   // Content that exists is only read. Generation runs only for an Available
   // Skill whose Lesson and Quest are not generated yet.

@@ -143,6 +143,10 @@ const OTHER_SETTINGS = [
   "SKILLFORGE_EVAL_KEEP_RAW",
   "SKILLFORGE_EVAL_SET",
   "SKILLFORGE_SCAN_SENTINEL",
+  "SKILLFORGE_AUTH_PROVIDER",
+  "SKILLFORGE_AUTH_TEST_ENABLED",
+  "NEXT_PUBLIC_SUPABASE_URL",
+  "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
 ];
 
 test("both test servers set every setting, so .env.local can fill none", () => {
@@ -160,6 +164,8 @@ test("both test servers set every setting, so .env.local can fill none", () => {
   );
   expect(chosen).toEqual([
     {
+      SKILLFORGE_AUTH_PROVIDER: "test",
+      SKILLFORGE_AUTH_TEST_ENABLED: "1",
       SKILLFORGE_AI_PROVIDER: "none",
       SKILLFORGE_OFFER_SAMPLE: "1",
       SKILLFORGE_DATABASE_URL: E2E_DATABASE_URL,
@@ -167,6 +173,8 @@ test("both test servers set every setting, so .env.local can fill none", () => {
       SKILLFORGE_DEV_CACHE: "off",
     },
     {
+      SKILLFORGE_AUTH_PROVIDER: "test",
+      SKILLFORGE_AUTH_TEST_ENABLED: "1",
       SKILLFORGE_AI_PROVIDER: "fixture",
       SKILLFORGE_AI_FIXTURE_ENABLED: "1",
       SKILLFORGE_AI_DAILY_CAP: "500",

@@ -1,5 +1,6 @@
 import { defineConfig, devices } from "@playwright/test";
 
+import { authStateFile } from "./e2e/auth-state";
 import {
   APP_ROLE,
   DEFAULT_TEST_ADMIN_URL,
@@ -54,6 +55,16 @@ const BLANK_SETTINGS = {
   SKILLFORGE_EVAL_KEEP_RAW: "",
   SKILLFORGE_EVAL_SET: "",
   SKILLFORGE_SCAN_SENTINEL: "",
+  SKILLFORGE_AUTH_PROVIDER: "",
+  SKILLFORGE_AUTH_TEST_ENABLED: "",
+  NEXT_PUBLIC_SUPABASE_URL: "",
+  NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "",
+};
+
+// Both servers sign in through the test-only auth provider.
+const TEST_AUTH = {
+  SKILLFORGE_AUTH_PROVIDER: "test",
+  SKILLFORGE_AUTH_TEST_ENABLED: "1",
 };
 
 // Two servers, so the tests cover both ways the app can run. The `chromium`
@@ -73,12 +84,21 @@ export default defineConfig({
     {
       name: "chromium",
       testIgnore: "**/ai/**",
-      use: { ...devices["Desktop Chrome"], baseURL: `http://127.0.0.1:${PORT}` },
+      use: {
+        ...devices["Desktop Chrome"],
+        baseURL: `http://127.0.0.1:${PORT}`,
+        // Signed in by the global setup.
+        storageState: authStateFile(PORT),
+      },
     },
     {
       name: "chromium-ai",
       testMatch: "**/ai/**/*.spec.ts",
-      use: { ...devices["Desktop Chrome"], baseURL: `http://127.0.0.1:${AI_PORT}` },
+      use: {
+        ...devices["Desktop Chrome"],
+        baseURL: `http://127.0.0.1:${AI_PORT}`,
+        storageState: authStateFile(AI_PORT),
+      },
     },
   ],
   webServer: [
@@ -87,13 +107,14 @@ export default defineConfig({
       // test-only `fixture` AI provider.
       // The reset script deletes the tests' own database file first.
       command: `node e2e/reset-db.mjs skillforge_e2e && npm run dev -- --port ${PORT}`,
-      // The home page reads the database, so waiting for it also waits for the
-      // first compile and for the database to be created and migrated.
+      // Waiting for the home page waits for the first compile; the database is
+      // created and migrated before the server starts.
       url: `http://127.0.0.1:${PORT}`,
       reuseExistingServer: false,
       timeout: 180_000,
       env: {
         ...BLANK_SETTINGS,
+        ...TEST_AUTH,
         SKILLFORGE_AI_PROVIDER: "none",
         // Lets the earlier browser tests keep starting the sample tree.
         SKILLFORGE_OFFER_SAMPLE: "1",
@@ -112,11 +133,12 @@ export default defineConfig({
       timeout: 180_000,
       env: {
         ...BLANK_SETTINGS,
+        ...TEST_AUTH,
         SKILLFORGE_AI_PROVIDER: "fixture",
         // The fixture provider is honoured only with this test flag.
         SKILLFORGE_AI_FIXTURE_ENABLED: "1",
         SKILLFORGE_AI_DAILY_CAP: "500",
-        // One local Learner makes every call of every spec, so the per-Learner
+        // One signed-in Learner makes every call of every spec, so the per-Learner
         // cap must not be the thing the specs hit.
         SKILLFORGE_AI_DAILY_CAP_PER_LEARNER: "500",
         SKILLFORGE_DATABASE_URL: E2E_AI_DATABASE_URL,

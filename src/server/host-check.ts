@@ -22,3 +22,14 @@ export function isAllowedHost(host: string | null, extraNames = ""): boolean {
   if (wanted === "localhost" || isIPv4(wanted)) return true;
   return extraNames.split(",").some((extra) => extra.trim().toLowerCase() === wanted);
 }
+
+/**
+ * The names allowed besides the local ones: `SKILLFORGE_ALLOWED_HOSTS`, and on
+ * Vercel the deployment's own host names (Vercel gives them without a protocol).
+ */
+export function extraHostNames(env: Record<string, string | undefined>): string {
+  const own = env.VERCEL
+    ? [env.VERCEL_URL, env.VERCEL_BRANCH_URL, env.VERCEL_PROJECT_PRODUCTION_URL]
+    : [];
+  return [env.SKILLFORGE_ALLOWED_HOSTS, ...own].filter(Boolean).join(",");
+}

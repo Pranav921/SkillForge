@@ -3,9 +3,6 @@ import { inLearnerTransaction, type AppDb } from "./db/client";
 import { learner } from "./db/schema";
 import type { UseCaseContext } from "./use-cases/result";
 
-/** The single Learner of a local install (ADR-0002). */
-export const LOCAL_LEARNER_ID = "local";
-
 export interface Learner {
   readonly id: string;
   readonly createdAt: Date;
@@ -20,19 +17,18 @@ export function contextFor(db: AppDb, who: Learner): UseCaseContext {
 }
 
 /**
- * The only source of the current Learner. Until Supabase Auth (ticket 04) this
- * only ever returns the local Learner, creating it on first use inside a
- * Learner-bound transaction. The client never supplies a Learner identity.
+ * The Learner of a verified user id (context.ts is the only caller outside
+ * tests), created on first use inside a Learner-bound transaction. Only the id
+ * and creation time are stored. Safe under simultaneous first requests.
  */
-export async function resolveLearner(db: AppDb): Promise<Learner> {
-  return inLearnerTransaction(db, LOCAL_LEARNER_ID, async (tx) => {
-    const find = () =>
-      tx.select().from(learner).where(eq(learner.id, LOCAL_LEARNER_ID));
+export async function resolveLearner(db: AppDb, learnerId: string): Promise<Learner> {
+  return inLearnerTransaction(db, learnerId, async (tx) => {
+    const find = () => tx.select().from(learner).where(eq(learner.id, learnerId));
     const [existing] = await find();
     if (existing) return existing;
     await tx
       .insert(learner)
-      .values({ id: LOCAL_LEARNER_ID, createdAt: new Date() })
+      .values({ id: learnerId, createdAt: new Date() })
       .onConflictDoNothing();
     const [created] = await find();
     return created;

@@ -2,15 +2,35 @@ import Link from "next/link";
 import { Star } from "lucide-react";
 import { connection } from "next/server";
 import { levelProgress } from "@/domain/level-progress";
+import { getCurrentUser } from "@/server/auth/session";
 import { getUseCaseContext } from "@/server/context";
 import { getDashboard } from "@/server/use-cases/adventures";
 import { APP_NAME } from "@/lib/app-info";
+import { AccountMenu } from "./account-menu";
 import { TermTip } from "./term-tip";
 import { XpCounter } from "./xp-counter";
 
-/** On every screen: the app name, the Learner's Level badge, an XP bar and the total XP. */
+/**
+ * On every screen: the app name and, signed in, the Learner's Level badge, an XP
+ * bar, the total XP and the account control. Signed out, a "Sign in" link.
+ */
 export async function AppHeader() {
   await connection();
+  const user = await getCurrentUser();
+  if (!user) {
+    return (
+      <header className="app-header">
+        <div className="page-width">
+          <Link href="/" className="app-name">
+            {APP_NAME}
+          </Link>
+          <Link href="/sign-in" className="ml-auto underline">
+            Sign in
+          </Link>
+        </div>
+      </header>
+    );
+  }
   const result = await getDashboard(await getUseCaseContext());
   if (!result.ok) throw new Error(result.error.message);
   const { totalXp } = result.value;
@@ -48,6 +68,7 @@ export async function AppHeader() {
           </span>
           <TermTip term="XP" />
         </span>
+        <AccountMenu name={user.name} />
       </div>
     </header>
   );

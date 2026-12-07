@@ -30,7 +30,7 @@ Decisions reached in requirements discovery, building on the original project br
 - **Creating an Adventure:**
   - The Learner enters a Goal (required, up to 120 characters), a Starting Difficulty (required), and optional background and aim (up to 300 characters).
   - The AI may return a structured refusal ("too vague", "not a learnable skill", "unsafe"), which is shown in place of a tree.
-- **MVP scope:** the MVP is done when the full app runs locally with one command. Public deployment is outside milestones M0–M6 and needs separate approval after the local MVP is verified. Until then, no hosted authentication, anonymous browser sessions or hosted database configuration is built. The later public release added sign-in and hosted configuration ([ADR-0004](adr/0004-supabase-and-vercel.md)); deploying still needs the owner's approval.
+- **MVP scope:** the MVP is done when the full app runs locally with one command. Public deployment is outside milestones M0–M6 and needs separate approval after the local MVP is verified. Until then, no hosted authentication, anonymous browser sessions or hosted database configuration is built. The later public release added sign-in and hosted configuration ([ADR-0004](adr/0004-supabase-and-vercel.md)); the owner approved deploying it, and it went live on 2026-12-07.
 
 ## Architecture (Round 2)
 
@@ -226,7 +226,7 @@ Decide these when the AI milestone starts:
 - **Anthropic structured output:** confirm that the AI SDK's Anthropic provider gets structured output in a way current Claude models accept. Some newer Claude models reject a request that forces the model to call a specific tool.
 - **Anthropic refusal fallback:** decide whether to enable Anthropic's server-side refusal fallback. It stays within paid Claude models, so it isn't a free-to-paid fallback, but it can change which model, and which price, serves a request.
 
-Hosting and sign-in are decided ([ADR-0004](adr/0004-supabase-and-vercel.md), [ADR-0007](adr/0007-oauth-only-sign-in-and-test-auth-provider.md)). Still open before a public deployment: abuse protection beyond the AI limits, and whether AI is on at all.
+Hosting and sign-in are decided ([ADR-0004](adr/0004-supabase-and-vercel.md), [ADR-0007](adr/0007-oauth-only-sign-in-and-test-auth-provider.md)). The live site has AI on, with small daily limits. Still open: abuse protection beyond the AI limits.
 
 ## Before release (owner sign-off)
 

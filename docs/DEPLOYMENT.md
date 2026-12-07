@@ -1,8 +1,8 @@
 # Deploying SkillForge to Vercel and Supabase
 
-**Status:** not deployed. Nothing has been provisioned. These steps are for the owner to follow; deploying, creating accounts and enabling AI are the owner's decisions. Dashboard labels change, so treat menu names as a guide.
+**Status:** deployed with these steps on 2026-12-07 at [skillforge-quests.vercel.app](https://skillforge-quests.vercel.app): Vercel Hobby (function region `cle1`, Cleveland) and Supabase Free (`us-east-2`, Ohio), production only, with AI on under small daily limits. [LIVE_VERIFICATION_PLAN.md](LIVE_VERIFICATION_PLAN.md) records what was checked. Creating accounts, deploying and enabling AI are the owner's decisions. Dashboard labels change, so treat menu names as a guide.
 
-## Target architecture (not deployed yet)
+## Architecture
 
 - **Vercel (Hobby):** the Next.js app on the Node.js runtime with Fluid compute. A daily cron calls `/api/health`.
 - **Supabase (Free):** PostgreSQL 17 (schema `skillforge`) and Auth with Google and GitHub. The app connects through the transaction pooler as `skillforge_app`.
@@ -36,7 +36,7 @@ Vercel deploys as soon as the repository is imported (step 4), and again on ever
 
    Both URLs end in `?sslmode=require`. Then, **before the first deploy**, open Settings, then Database, then SSL Configuration, and:
    - turn on **"Enforce SSL on incoming connections"**. This restarts the database. It covers the shared pooler, including the pooler's connection to PostgreSQL ([Supabase's guide](https://supabase.com/docs/guides/platform/ssl-enforcement));
-   - choose **"Download certificate"**. This is the certificate of Supabase's own CA (public, not a secret). SkillForge checks the database server's certificate and host name against it, and refuses to connect to a hosted server without it. Its whole text, `BEGIN` and `END` lines included, is the value of `SKILLFORGE_DATABASE_CA_CERT`. Each Supabase project's value comes from its own dashboard.
+   - choose **"Download certificate"**. This is the certificate of Supabase's own CA (public, not a secret). SkillForge checks the database server's certificate and host name against it, and refuses to connect to a hosted server without it. Its whole text, `BEGIN` and `END` lines included, is the value of `SKILLFORGE_DATABASE_CA_CERT`. Download it from your own project's dashboard. For the live deployment it was "Supabase Root 2021 CA", which signs the pooler's certificate through "Supabase Intermediate 2021 CA".
 5. Create the schema and the app role from your computer (PowerShell; use a long random app password made of letters and digits, so it needs no URL encoding):
    ```powershell
    $env:SKILLFORGE_DATABASE_CA_CERT = Get-Content -Raw "<path to the downloaded certificate>"
@@ -80,6 +80,7 @@ Vercel deploys as soon as the repository is imported (step 4), and again on ever
 6. **Deployment protection:** keep Vercel Authentication on for preview deployments.
 7. With a custom domain, add any extra host name to `SKILLFORGE_ALLOWED_HOSTS`, and use it in Supabase's URL configuration.
 8. **Deployments are automatic:** Vercel deploys on import and on every push, so the variables above must be set first. Pushes to the production branch (`main`, once merged; step 0) update production. To hold a release back, keep it off `main`.
+9. **Without a staging project,** skip preview builds: Settings, Build and Deployment, Ignored Build Step, with the command `[ "$VERCEL_ENV" != "production" ]` (exit code 0 skips the build). The live deployment does this.
 
 ### 5. Anthropic (only to enable AI)
 

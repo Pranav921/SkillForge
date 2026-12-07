@@ -1,6 +1,6 @@
 # SkillForge security model
 
-SkillForge has not been deployed, and the hosted setup has not been verified. [LIVE_VERIFICATION_PLAN.md](LIVE_VERIFICATION_PLAN.md) lists what must be checked first.
+SkillForge runs at [skillforge-quests.vercel.app](https://skillforge-quests.vercel.app). The checks of the hosted setup (sign-in, TLS, row-level security, two-account isolation, account deletion, the AI limits) and their results are in [LIVE_VERIFICATION_PLAN.md](LIVE_VERIFICATION_PLAN.md).
 
 ## Authentication and authorization
 
@@ -47,7 +47,7 @@ A **test-only auth provider** signs in any name with no password. It needs two s
 | --- | --- | --- |
 | Local | `.env.local` (git-ignored) | Local database passwords; optionally your own Supabase and AI keys |
 | CI | None | The workflow references no secret; its database credentials are throwaway values |
-| Vercel Preview | Vercel environment variables (Preview scope) | A separate staging project's values; no AI key |
+| Vercel Preview | Vercel environment variables (Preview scope) | A separate staging project's values; no AI key. The live deployment has none: preview builds are skipped |
 | Vercel Production | Vercel environment variables (Production scope), marked Sensitive | App database URL, Supabase keys, `CRON_SECRET`, AI key. Never the admin URL |
 | GitHub `production` environment | Environment secret, behind required approval | `SKILLFORGE_DATABASE_ADMIN_URL` only |
 
@@ -82,7 +82,7 @@ Only AI use is limited by SkillForge, in the database, so the limits hold across
 - AI-written content can contain factual mistakes. Practical Quests are self-reported.
 - The free database plan has no backups; see [DEPLOYMENT.md](DEPLOYMENT.md#backups).
 - Account deletion removes SkillForge's data and the Auth user. Platform logs follow Vercel's and Supabase's own retention.
-- Sign-in, the pooler connection and RLS on a hosted database have not been tried yet.
+- Only production has been verified. Previews, a staging project and restoring a backup have not been tried.
 
 ## Reporting
 

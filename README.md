@@ -2,7 +2,14 @@
 
 **Turn something you want to learn into a game-like skill tree.** Pick a ready-made Starter Tree, or describe a Goal and let an AI model build one. Then learn one Skill at a time: a short Lesson, then a Quest you have to pass before the next Skills unlock. Passing Quests earns XP and Levels; beating the Boss Quest conquers the Adventure.
 
-**Status:** multi-user and prepared for deployment on Vercel and Supabase, but **not deployed**: it has no users, and sign-in and the hosted database haven't been tried against real accounts (see [Limitations](#limitations)). It runs on your own computer and works fully without AI. AI generation was tested with real Claude Sonnet 5.5 calls on a small sample.
+**Live at [skillforge-quests.vercel.app](https://skillforge-quests.vercel.app)** (deployed 2026-12-07 on Vercel and Supabase free plans). Sign-in, keeping each person's data separate, account deletion and the AI limits were checked on the live site ([results](docs/LIVE_VERIFICATION_PLAN.md)). It also runs on your own computer and works fully without AI.
+
+**Try it in a few minutes:**
+
+1. Open the [read-only demo](https://skillforge-quests.vercel.app/demo); no account needed.
+2. Sign in with Google or GitHub and start a Starter Tree (Python, Chess or Guitar). Pass the first Quest and watch the next Skills unlock.
+3. Describe something you want to learn under "Build an Adventure from a Goal". Claude builds the Skill Tree, and writes each Lesson and Quest the first time you open its Skill. AI use is limited per person and per day ([Limitations](#limitations)).
+4. Your progress stays with your account. You can delete the account and everything stored with it from the Account page.
 
 <p align="center">
   <img src="docs/screenshots/first-visit.png" alt="First visit: a welcome that explains the app, with small explanations for its terms, and the Starter Trees" width="49%">
@@ -289,7 +296,8 @@ GitHub Actions (`.github/workflows/ci.yml`) runs the same checks on pull request
 
 ## Limitations
 
-- **Not deployed or verified for public use.** Sign-in, account deletion and row-level security haven't been tried against a real Supabase project; [docs/LIVE_VERIFICATION_PLAN.md](docs/LIVE_VERIFICATION_PLAN.md) is the plan. There is no general rate limit, and no strict script or style Content Security Policy ([docs/SECURITY.md](docs/SECURITY.md)).
+- **A small daily AI allowance on the live site.** Each person gets 6 AI calls a day and the whole site 20, with an estimated spending cap of $0.50 a day (UTC days). Building an Adventure usually takes one call, and each Skill or Boss Quest one more the first time it's opened (a repair call counts too). When a limit is reached, the page says so and Starter Trees keep working.
+- **Only production is deployed.** Preview deployments aren't built: the free plan has no room for a separate staging database. There is no general rate limit, and no strict script or style Content Security Policy ([docs/SECURITY.md](docs/SECURITY.md)).
 - **AI-generated content can contain factual mistakes.** Claude produced valid content for all 3 normal Goals of a small evaluation (and correctly refused a vague one) and taught an Adventure end to end, but a chess Lesson stated a wrong pawn structure; a prompt change fixed it in a small sample. Quiz distractors and Lesson formatting improved with measured prompt changes, but distractor quality still varies. Check important facts against a trusted source.
 - **Free-plan hosting** pauses an idle database and keeps no backups ([docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#free-plan-limits)).
 - **Self-reported Practical Quests** rely on the learner's honesty.

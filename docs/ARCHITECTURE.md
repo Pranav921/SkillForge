@@ -1,6 +1,6 @@
 # SkillForge architecture
 
-One Next.js application (App Router, Node.js runtime) in front of PostgreSQL, designed to run on Vercel with Supabase. It also runs locally with Docker PostgreSQL. It has not been deployed yet.
+One Next.js application (App Router, Node.js runtime) in front of PostgreSQL, running on Vercel with Supabase at [skillforge-quests.vercel.app](https://skillforge-quests.vercel.app) since 2026-12-07. It also runs locally with Docker PostgreSQL.
 
 ```mermaid
 flowchart TD

@@ -16,11 +16,15 @@ import {
   type TestDatabase,
 } from "../test-support";
 import { getAdventure } from "./adventures";
+import { generateSkillContent, notGenerated } from "./content-generation";
 import { deleteAdventure } from "./editing";
 import { generateAdventure } from "./generate-adventure";
 import { openSkill } from "./knowledge-quest";
 import { prefetchNextSkill } from "./prefetch-next-skill";
 import type { UseCaseContext } from "./result";
+
+// Every export keeps its real behaviour unless a test overrides one call.
+vi.mock("./content-generation", { spy: true });
 
 const FIXTURE_ENV = { [ENV.provider]: "fixture", [ENV.fixtureFlag]: "1" };
 const PREFETCH_ENV = { ...FIXTURE_ENV, [ENV.prefetch]: "next-skill" };
@@ -327,6 +331,18 @@ describe("prefetchNextSkill", () => {
 
     expect(runtime.fixture!.callCount).toBe(0);
     expect(await savedContent(skills[1].id)).toEqual(NOTHING);
+    expect(warnings).toEqual([]);
+  });
+
+  it("says nothing when another request's generation was not written", async () => {
+    const { adventureId, skills } = await newAdventure();
+    const runtime = runtimeFor();
+    vi.mocked(generateSkillContent).mockClear();
+    vi.mocked(generateSkillContent).mockResolvedValueOnce(notGenerated("not_written"));
+
+    await prefetch(skills[0].id, adventureId, runtime);
+
+    expect(generateSkillContent).toHaveBeenCalledOnce();
     expect(warnings).toEqual([]);
   });
 

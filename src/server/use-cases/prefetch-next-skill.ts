@@ -29,6 +29,8 @@ const EXPECTED_STOPS: ReadonlySet<FailureType> = new Set([
   "ai_paused",
   "busy",
   "still_writing",
+  // The request that held the lease already reported its own failure.
+  "not_written",
 ]);
 
 /** Nothing the provider or database said reaches this line. */

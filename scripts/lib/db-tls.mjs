@@ -12,10 +12,12 @@ const ENCRYPTED_MODES = new Set(["require", "verify-ca", "verify-full"]);
 function parse(url) {
   const authority = url.slice(url.indexOf("://") + 3).split(/[?/]/)[0];
   const host = decodeURIComponent(authority.slice(authority.indexOf("@") + 1));
-  const { searchParams } = new URL(url.replace(host, host.split(",")[0]));
-  const hosts = host
-    .split(",")
-    .map((h) => (h.startsWith("[") ? h.slice(1, h.indexOf("]")) : h.split(":")[0]).toLowerCase());
+  const { hostname, searchParams } = new URL(url.replace(host, host.split(",")[0]));
+  // With one host, postgres.js connects to the URL's hostname, which starts
+  // after the last `@`; only a comma list is read from after the first one.
+  const hosts = (host.includes(",") ? host.split(",") : [hostname]).map((h) =>
+    (h.startsWith("[") ? h.slice(1, h.indexOf("]")) : h.split(":")[0]).toLowerCase(),
+  );
   return { hosts, searchParams };
 }
 

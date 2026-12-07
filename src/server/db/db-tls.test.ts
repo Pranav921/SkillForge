@@ -19,6 +19,14 @@ describe("databaseTls", () => {
     },
   );
 
+  it("judges the host after the last @, as postgres.js does for one host", () => {
+    const hosted = "postgres://u:a@localhost:b@db.example.com/x";
+    expect(databaseTls(hosted)).toEqual({ ssl: "require" });
+    expect(databaseTls(`${hosted}?sslmode=disable`)).toBeNull();
+    expect(databaseTls("postgres://u:a@b@127.0.0.1:54329/postgres")).toEqual({});
+    expect(databaseTls("postgres://u:p@[::1]:54329/postgres")).toEqual({});
+  });
+
   it.each([
     HOSTED,
     `${HOSTED}?connect_timeout=5`,

@@ -74,6 +74,26 @@ jobs:
       # Builds again with sentinel values in every secret setting, then looks for them.
       - run: npm run scan:secrets
       - run: npx playwright install --with-deps chromium
+      # The layout tests measure text set in the app's system font, which is
+      # Segoe UI on Windows; Linux's default (DejaVu Sans) is much wider.
+      # Selawik is Microsoft's open-source, metric-compatible stand-in (OFL).
+      - name: Use a Segoe UI-compatible default font
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/selawik.zip" https://github.com/microsoft/Selawik/releases/download/1.01/Selawik_Release.zip
+          echo "3f62c51e05e3b5a1e6241cf92a371f0be2ea1183aa87b30718bbd40832a8d423  $RUNNER_TEMP/selawik.zip" | sha256sum -c -
+          mkdir -p ~/.local/share/fonts ~/.config/fontconfig
+          unzip -j -o -q "$RUNNER_TEMP/selawik.zip" 'selawk*.ttf' -d ~/.local/share/fonts
+          cat > ~/.config/fontconfig/fonts.conf <<'XML'
+          <?xml version="1.0"?>
+          <!DOCTYPE fontconfig SYSTEM "fonts.dtd">
+          <fontconfig>
+            <alias binding="strong"><family>sans-serif</family><prefer><family>Selawik</family></prefer></alias>
+            <alias binding="strong"><family>system-ui</family><prefer><family>Selawik</family></prefer></alias>
+            <alias binding="strong"><family>Segoe UI</family><prefer><family>Selawik</family></prefer></alias>
+          </fontconfig>
+          XML
+          fc-cache -f
+          fc-match sans-serif | grep -q Selawik
       # The Playwright config picks the test auth provider and, on its second
       # server, the `fixture` AI provider.
       - run: npm run test:e2e

@@ -47,7 +47,7 @@ A **test-only auth provider** signs in any name with no password. It needs two s
 | --- | --- | --- |
 | Local | `.env.local` (git-ignored) | Local database passwords; optionally your own Supabase and AI keys |
 | CI | None | The workflow references no secret; its database credentials are throwaway values |
-| Vercel Preview | Vercel environment variables (Preview scope) | A separate staging project's values; no AI key. The live deployment has none: preview builds are skipped |
+| Vercel Preview | Vercel environment variables (Preview scope) | A separate staging project's values; no AI key. The live deployment has none: previews are private to the owner and show the error view on protected pages |
 | Vercel Production | Vercel environment variables (Production scope), marked Sensitive | App database URL, Supabase keys, `CRON_SECRET`, AI key. Never the admin URL |
 | GitHub `production` environment | Environment secret, behind required approval | `SKILLFORGE_DATABASE_ADMIN_URL` only |
 

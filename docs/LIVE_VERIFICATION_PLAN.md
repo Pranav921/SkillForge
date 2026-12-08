@@ -1,6 +1,6 @@
 # Live verification
 
-**Status:** run on production ([skillforge-quests.vercel.app](https://skillforge-quests.vercel.app)) on 2026-12-07, with the owner's approval and two real accounts (one GitHub, one Google). Previews were not verified: there is no staging project, so preview builds are skipped. The results come first; the plan that was followed is below them.
+**Status:** run on production ([skillforge-quests.vercel.app](https://skillforge-quests.vercel.app)) on 2026-12-07, with the owner's approval and two real accounts (one GitHub, one Google). Previews were not verified: there is no staging project, so previews have no database. The results come first; the plan that was followed is below them.
 
 ## Results (production, 2026-12-07)
 

@@ -297,7 +297,7 @@ GitHub Actions (`.github/workflows/ci.yml`) runs the same checks on pull request
 ## Limitations
 
 - **A small daily AI allowance on the live site.** Each person gets 6 AI calls a day and the whole site 20, with an estimated spending cap of $0.50 a day (UTC days). Building an Adventure usually takes one call, and each Skill or Boss Quest one more the first time it's opened (a repair call counts too). When a limit is reached, the page says so and Starter Trees keep working.
-- **Only production is deployed.** Preview deployments aren't built: the free plan has no room for a separate staging database. There is no general rate limit, and no strict script or style Content Security Policy ([docs/SECURITY.md](docs/SECURITY.md)).
+- **Only production is configured.** Preview deployments of other branches are private to the owner and have no database: the free plan has no room for a separate staging one. There is no general rate limit, and no strict script or style Content Security Policy ([docs/SECURITY.md](docs/SECURITY.md)).
 - **AI-generated content can contain factual mistakes.** Claude produced valid content for all 3 normal Goals of a small evaluation (and correctly refused a vague one) and taught an Adventure end to end, but a chess Lesson stated a wrong pawn structure; a prompt change fixed it in a small sample. Quiz distractors and Lesson formatting improved with measured prompt changes, but distractor quality still varies. Check important facts against a trusted source.
 - **Free-plan hosting** pauses an idle database and keeps no backups ([docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#free-plan-limits)).
 - **Self-reported Practical Quests** rely on the learner's honesty.

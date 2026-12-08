@@ -80,7 +80,7 @@ Vercel deploys as soon as the repository is imported (step 4), and again on ever
 6. **Deployment protection:** keep Vercel Authentication on for preview deployments.
 7. With a custom domain, add any extra host name to `SKILLFORGE_ALLOWED_HOSTS`, and use it in Supabase's URL configuration.
 8. **Deployments are automatic:** Vercel deploys on import and on every push, so the variables above must be set first. Pushes to the production branch (`main`, once merged; step 0) update production. To hold a release back, keep it off `main`.
-9. **Without a staging project,** skip preview builds: Settings, Build and Deployment, Ignored Build Step, with the command `[ "$VERCEL_ENV" != "production" ]` (exit code 0 skips the build). The live deployment does this.
+9. **Don't skip preview builds with an Ignored Build Step.** When `main` is fast-forwarded to a commit whose preview build was skipped, Vercel skips the production deployment of that commit too (seen on 2026-12-07). Without a staging project, previews simply show the error view on protected pages.
 
 ### 5. Anthropic (only to enable AI)
 

@@ -1,496 +1,297 @@
-import { createClient } from "./db";
-import type { Locator, Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { chessBasics } from "@/domain/content/chess-starter-tree";
-import { guitarBasics } from "@/domain/content/guitar-starter-tree";
-import { pythonBasics } from "@/domain/content/python-starter-tree";
+import { makeLarge } from "./large-tree";
+import { makeLongNames } from "./long-names";
+import { start } from "./map-setup";
+import {
+  problemsAfterNext,
+  openMap,
+  overlappingNodes,
+  problemsFitted,
+  problemsToolbar,
+  readMap,
+  settledMap,
+  type MapView,
+} from "./map-measure";
 import { makeWide } from "./wide-tree";
-import { startStarterTree } from "./start-starter-tree";
 
-// The Skill Tree graph's arrangement, lines, header and views, measured on screen.
-test.use({ reducedMotion: "reduce" });
+// Large trees on the map (ticket 04): a 15-Skill tree, a wide tree and long names.
 
-const DESKTOP = { width: 1440, height: 900 };
-
-async function startAdventure(page: Page, title: string) {
-  await page.goto("/");
-  await startStarterTree(page, title);
-  return new URL(page.url()).pathname.split("/").pop()!;
-}
-
-async function openGraph(page: Page, skillCount: number) {
-  await page.getByRole("button", { name: "Graph view" }).click();
-  const graph = page.getByTestId("skill-graph");
-  await expect(graph.locator('[data-testid^="skill-node-"]')).toHaveCount(skillCount);
-  return graph;
-}
-
-/** Everything the checks need, read from the page in one go (screen pixels). */
-function measure(graph: Locator) {
-  return graph.evaluate((canvas) => {
-    const rect = (el: Element) => {
-      const r = el.getBoundingClientRect();
-      return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width };
-    };
-    type Rect = ReturnType<typeof rect>;
-    const meet = (a: Rect, b: Rect) =>
-      a.left < b.right - 0.5 &&
-      b.left < a.right - 0.5 &&
-      a.top < b.bottom - 0.5 &&
-      b.top < a.bottom - 0.5;
-    const nodes = [...canvas.querySelectorAll(".react-flow__node")].map((el) => {
-      const name = el.querySelector<HTMLElement>(".skill-node-name")!;
-      const scale = name.getBoundingClientRect().width / name.offsetWidth;
-      return {
-        id: el.getAttribute("data-id")!,
-        available: !!el.querySelector(".skill-node-available"),
-        skill: !!el.querySelector(".skill-node"),
-        nameSize: parseFloat(getComputedStyle(name).fontSize) * scale,
-        box: rect(el.firstElementChild!),
-      };
-    });
-    const controls = [...document.querySelectorAll(".graph-controls, .graph-legend li")].map(rect);
-
-    // Text inside a node that is cut off, outside the node or over other text.
-    const textProblems: string[] = [];
-    for (const node of canvas.querySelectorAll(".skill-node, .boss-node")) {
-      const outer = rect(node);
-      const parts = [
-        ...node.querySelectorAll<HTMLElement>(
-          // A Skill card's badge, Completion kind and reward, then the Boss Quest card's row.
-          ".skill-node-name, .skill-node-status > span, .skill-node-reward, " +
-            ".boss-node .skill-node-meta > span, .boss-node .skill-node-meta > a",
-        ),
-      ].map((el) => {
-        const range = document.createRange();
-        range.selectNodeContents(el);
-        const rects = [el.getBoundingClientRect(), range.getBoundingClientRect()];
-        const box = {
-          left: Math.min(...rects.map((r) => r.left)),
-          top: Math.min(...rects.map((r) => r.top)),
-          right: Math.max(...rects.map((r) => r.right)),
-          bottom: Math.max(...rects.map((r) => r.bottom)),
-          width: 0,
-        };
-        const cut = el.clientHeight > 0 && el.scrollHeight > el.clientHeight + 1;
-        return { text: el.textContent, cut, box };
-      });
-      parts.forEach((a, i) => {
-        if (a.cut) textProblems.push(`${a.text} is cut off`);
-        const b = a.box;
-        if (
-          b.left < outer.left - 0.5 ||
-          b.top < outer.top - 0.5 ||
-          b.right > outer.right + 0.5 ||
-          b.bottom > outer.bottom + 0.5
-        ) {
-          textProblems.push(`${a.text} is outside its node`);
-        }
-        for (const other of parts.slice(i + 1)) {
-          if (meet(b, other.box)) textProblems.push(`${a.text} overlaps ${other.text}`);
-        }
-      });
-    }
-
-    const c = rect(canvas);
-
-    // Lines: where they run, how wide they are and their arrowheads.
-    const behind = new Set<string>();
-    const strokes = new Set<string>();
-    const arrows = new Set<string>();
-    let arrowless = 0;
-    for (const edge of canvas.querySelectorAll('[data-testid^="rf__edge-"]')) {
-      const [kind, from, to] = edge.getAttribute("data-testid")!.replace("rf__edge-", "").split(":");
-      const ends = [from, kind === "boss" ? "boss-quest" : to];
-      const line = edge.querySelector<SVGPathElement>(".react-flow__edge-path")!;
-      strokes.add(getComputedStyle(line).strokeWidth);
-      const id = /url\(['"]?#(.+?)['"]?\)/.exec(line.getAttribute("marker-end") ?? "")?.[1];
-      const marker = id ? document.getElementById(id) : null;
-      if (!marker) arrowless++;
-      else {
-        const shape = marker.querySelector("polyline, path")!;
-        arrows.add(
-          [
-            marker.getAttribute("markerWidth"),
-            marker.getAttribute("markerHeight"),
-            shape.getAttribute("points") ?? shape.getAttribute("d"),
-          ].join(" "),
-        );
-      }
-      const length = line.getTotalLength();
-      const matrix = line.getScreenCTM()!;
-      const steps = Math.max(50, Math.ceil(length / 4));
-      for (let i = 0; i <= steps; i++) {
-        const p = line.getPointAtLength((length * i) / steps).matrixTransform(matrix);
-        for (const n of nodes) {
-          if (ends.includes(n.id)) continue;
-          const r = n.box;
-          if (p.x > r.left && p.x < r.right && p.y > r.top && p.y < r.bottom) {
-            behind.add(`${from} to ${ends[1]} passes behind ${n.id}`);
-          }
-        }
-      }
-    }
-
-    return {
-      canvas: c,
-      nodes,
-      padding: Math.min(
-        ...nodes.flatMap(({ box: b }) => [
-          b.left - c.left,
-          b.top - c.top,
-          c.right - b.right,
-          c.bottom - b.bottom,
-        ]),
-      ),
-      overlapping: nodes.filter((a, i) => nodes.slice(i + 1).some((b) => meet(a.box, b.box))).length,
-      // Only the part of a node inside the canvas is drawn, so only it can be covered.
-      underControls: nodes
-        .filter(({ box }) => {
-          const shown = {
-            left: Math.max(box.left, c.left),
-            top: Math.max(box.top, c.top),
-            right: Math.min(box.right, c.right),
-            bottom: Math.min(box.bottom, c.bottom),
-            width: 0,
-          };
-          return (
-            shown.left < shown.right &&
-            shown.top < shown.bottom &&
-            controls.some((r) => meet(shown, r))
-          );
-        })
-        .map((n) => n.id),
-      textProblems,
-      behind: [...behind],
-      strokes: [...strokes],
-      arrows: [...arrows],
-      arrowless,
-    };
-  });
-}
-
-type Measured = Awaited<ReturnType<typeof measure>>;
+test.use({ viewport: { width: 1440, height: 900 } });
 
 /**
- * Problems with the lines' ends and with lines running together, measured along the
- * drawn paths in layout pixels (zoom 1).
+ * Problems with the lines: each end sits on the node's facing edge (the bottom of the
+ * source and the top of the target top to bottom; the right and the left left to right)
+ * to within 2 px, not near a corner, and no line passes behind another node.
  */
-function lineProblems(graph: Locator) {
-  return graph.evaluate((canvas) => {
+async function lineProblems(page: Page) {
+  const problems = await page.evaluate(() => {
+    const canvas = document.querySelector('[data-testid="skill-graph"]')!;
     const lines = [...canvas.querySelectorAll('[data-testid^="rf__edge-"]')].map((edge) => {
       const [kind, from, to] = edge.getAttribute("data-testid")!.replace("rf__edge-", "").split(":");
-      const path = edge.querySelector<SVGPathElement>(".react-flow__edge-path")!;
-      const length = path.getTotalLength();
-      const steps = Math.ceil(length);
       return {
         from,
         to: kind === "boss" ? "boss-quest" : to,
-        path,
-        length,
-        step: length / steps,
-        points: Array.from({ length: steps + 1 }, (_, i) =>
-          path.getPointAtLength((length * i) / steps),
-        ),
+        path: edge.querySelector<SVGPathElement>(".react-flow__edge-path")!,
       };
     });
-    // Every node's box in the lines' coordinates.
+    if (lines.length === 0) return ["no lines"];
+    // Every node's box in the lines' coordinates (layout pixels).
     const toLines = lines[0].path.getScreenCTM()!.inverse();
     const boxes = new Map(
       [...canvas.querySelectorAll(".react-flow__node")].map((el) => {
-        const r = el.firstElementChild!.getBoundingClientRect();
+        const r = el.getBoundingClientRect();
         const a = new DOMPoint(r.left, r.top).matrixTransform(toLines);
         const b = new DOMPoint(r.right, r.bottom).matrixTransform(toLines);
         return [el.getAttribute("data-id")!, { left: a.x, top: a.y, right: b.x, bottom: b.y }];
       }),
     );
-    // Top to bottom, the Boss Quest is below every node it has a line from.
-    const boss = boxes.get("boss-quest")!;
-    const down = lines
-      .filter((l) => l.to === "boss-quest")
-      .every((l) => boss.top > boxes.get(l.from)!.bottom);
+    // The handles sit on the bottom (top to bottom) or the right (left to right) of a source.
+    const down = !!canvas.querySelector(".react-flow__handle-bottom");
     const across = down ? "x" : "y";
     const along = down ? "y" : "x";
 
-    const problems: string[] = [];
-    for (const [id, box] of boxes) {
-      for (const incoming of [true, false]) {
-        const ends = lines
-          .filter((l) => (incoming ? l.to : l.from) === id)
-          .map((l) => l.points[incoming ? l.points.length - 1 : 0]);
-        const near = down ? box.top : box.left;
-        const far = down ? box.bottom : box.right;
+    const found: string[] = [];
+    const ends = new Map<string, number[]>();
+    const paths: { from: string; to: string; samples: { x: number; y: number }[]; step: number }[] =
+      [];
+    for (const { from, to, path } of lines) {
+      const length = path.getTotalLength();
+      const matrix = path.getScreenCTM()!;
+      const inLines = (p: DOMPoint) => p.matrixTransform(matrix).matrixTransform(toLines);
+      const start = inLines(path.getPointAtLength(0));
+      const end = inLines(path.getPointAtLength(length));
+      const source = boxes.get(from)!;
+      const target = boxes.get(to)!;
+      const sourceEdge = down ? source.bottom : source.right;
+      const targetEdge = down ? target.top : target.left;
+      if (Math.abs(start[along] - sourceEdge) > 2) found.push(`${from} to ${to}: start off its edge`);
+      if (Math.abs(end[along] - targetEdge) > 2) found.push(`${from} to ${to}: end off its edge`);
+      for (const [id, point, box] of [
+        [`${from} outgoing`, start, source],
+        [`${to} incoming`, end, target],
+      ] as const) {
         const [low, high] = down ? [box.left, box.right] : [box.top, box.bottom];
-        const at = ends.map((p) => p[across]).sort((a, b) => a - b);
-        const name = `${id} ${incoming ? "incoming" : "outgoing"}`;
-        if (ends.some((p) => Math.abs(p[along] - (incoming ? near : far)) > 1)) {
-          problems.push(`${name} off its edge`);
+        if (point[across] < low + 7.5 || point[across] > high - 7.5) {
+          found.push(`${id} near a corner`);
         }
-        if (at.some((v) => v < low + 7.5 || v > high - 7.5)) problems.push(`${name} near a corner`);
-        if (at.some((v, i) => i > 0 && v - at[i - 1] < 11.9)) problems.push(`${name} too close`);
+        ends.set(id, [...(ends.get(id) ?? []), point[across]]);
       }
-    }
-    for (const line of lines) {
-      // The arrowhead's length: 5 of the marker's 20 view box units, in stroke widths.
-      const id = /url\(['"]?#(.+?)['"]?\)/.exec(line.path.getAttribute("marker-end")!)![1];
-      const marker = document.getElementById(id)!;
-      const arrow =
-        (Number(marker.getAttribute("markerWidth")) *
-          parseFloat(getComputedStyle(line.path).strokeWidth) *
-          5) /
-        20;
-      const end = line.path.getPointAtLength(line.length);
-      for (let back = 0.5; back <= arrow + 1; back += 0.5) {
-        const p = line.path.getPointAtLength(line.length - back);
-        if (Math.abs(p[across] - end[across]) > 0.1 || end[along] - p[along] < back - 0.1) {
-          problems.push(`${line.from} to ${line.to} has no straight end`);
-          break;
-        }
-      }
-    }
-    for (const a of lines) {
-      for (const b of lines) {
-        if (a.from === b.from || a.to === b.to) continue;
-        let run = 0;
-        for (const p of a.points) {
-          const close = b.points.some((q) => Math.hypot(p.x - q.x, p.y - q.y) < 4);
-          run = close ? run + a.step : 0;
-          if (run > 12) {
-            problems.push(`${a.from} to ${a.to} runs along ${b.from} to ${b.to}`);
-            break;
+      const steps = Math.max(50, Math.ceil(length / 4));
+      const samples: { x: number; y: number }[] = [];
+      for (let i = 0; i <= steps; i++) {
+        const p = inLines(path.getPointAtLength((length * i) / steps));
+        samples.push({ x: p.x, y: p.y });
+        for (const [id, r] of boxes) {
+          if (id === from || id === to) continue;
+          // Each line clears an unrelated node by at least 6 px (with 0.5 px of slack).
+          const m = 5.5;
+          if (p.x > r.left - m && p.x < r.right + m && p.y > r.top - m && p.y < r.bottom + m) {
+            found.push(`${from} to ${to} passes behind or too near ${id}`);
           }
         }
       }
+      paths.push({ from, to, samples, step: length / steps });
     }
-    return problems;
-  });
-}
-
-/** Polls until the view has settled on the whole tree, then checks it. */
-async function expectWholeTree(page: Page, graph: Locator, minNameSize: number) {
-  await page.getByRole("button", { name: "Show whole tree" }).click();
-  await expect.poll(async () => (await measure(graph)).padding).toBeGreaterThanOrEqual(16);
-  const m = await measure(graph);
-  const skillNames = m.nodes.filter((n) => n.skill).map((n) => n.nameSize);
-  expect(Math.min(...skillNames)).toBeGreaterThanOrEqual(minNameSize);
-  expect(m.overlapping).toBe(0);
-  expect(m.underControls).toEqual([]);
-  expect(m.textProblems).toEqual([]);
-  expect(m.behind).toEqual([]);
-  expect(m.strokes).toHaveLength(1);
-  expect(m.arrows).toHaveLength(1);
-  expect(m.arrowless).toBe(0);
-  expect(await lineProblems(graph)).toEqual([]);
-  return m;
-}
-
-test.describe("at 1440×900", () => {
-  test.use({ viewport: DESKTOP });
-
-  // The smallest Skill name sizes in the page view and in full screen.
-  for (const [title, tree, pageSize, fullSize] of [
-    ["Python Basics", pythonBasics, 13, 15],
-    ["Chess Basics", chessBasics, 14, 15],
-    ["Guitar Basics", guitarBasics, 10, 12],
-  ] as const) {
-    test(`${title}: top to bottom, readable, with clear lines`, async ({ page }) => {
-      await startAdventure(page, title);
-      const graph = await openGraph(page, tree.outline.skills.length);
-      const m = await expectWholeTree(page, graph, pageSize);
-      const box = new Map(m.nodes.map((n) => [n.id, n.box]));
-      const boss = box.get("boss-quest")!;
-      for (const n of m.nodes.filter((n) => n.skill)) expect(boss.top).toBeGreaterThan(n.box.bottom);
-      // Between neighbouring levels there are at least 24 px at zoom 1.
-      const zoom = m.nodes[0].box.width / 280;
-      const tops = [...new Set(m.nodes.map((n) => Math.round(n.box.top)))].sort((a, b) => a - b);
-      // The first level's height: all of its cards are as tall as its tallest.
-      const height = Math.max(
-        ...m.nodes.filter((n) => Math.round(n.box.top) === tops[0]).map((n) => n.box.bottom),
-      );
-      expect((tops[1] - height) / zoom).toBeGreaterThanOrEqual(23);
-      await expect(graph.locator(".react-flow__handle").first()).toHaveCSS("opacity", "0");
-
-      await page.getByRole("button", { name: "Full screen" }).click();
-      await expectWholeTree(page, graph, fullSize);
-    });
-  }
-
-  test("a wide tree is left to right, and top to bottom in a phone-sized window", async ({
-    page,
-  }) => {
-    const adventureId = await startAdventure(page, "Guitar Basics");
-    const count = guitarBasics.outline.skills.length;
-    expect(await makeWide(adventureId)).toBe(count - 1);
-    await page.reload();
-    const graph = await openGraph(page, count);
-    const m = await expectWholeTree(page, graph, 12);
-    const boss = m.nodes.find((n) => n.id === "boss-quest")!;
-    const skills = m.nodes.filter((n) => n.skill);
-    const root = skills.reduce((a, b) => (a.box.left < b.box.left ? a : b));
-    for (const n of skills) {
-      if (n !== root) expect(n.box.left).toBeGreaterThan(root.box.right);
-      expect(boss.box.left).toBeGreaterThan(n.box.right);
+    // Line ends on one node edge are at least 12 px apart.
+    for (const [id, at] of ends) {
+      const sorted = [...at].sort((a, b) => a - b);
+      if (sorted.some((v, i) => i > 0 && v - sorted[i - 1] < 11.9)) found.push(`${id} too close`);
     }
-
-    await page.setViewportSize({ width: 600, height: 900 });
-    await expect
-      .poll(async () => {
-        const now = await measure(graph);
-        const last = now.nodes.find((n) => n.id === "boss-quest")!.box;
-        return now.nodes.every((n) => n.id === "boss-quest" || last.top > n.box.bottom);
-      })
-      .toBe(true);
-  });
-
-  test("a page opened from inside full screen starts at its top", async ({ page }) => {
-    await startAdventure(page, "Python Basics");
-    await openGraph(page, pythonBasics.outline.skills.length);
-    await page
-      .getByRole("group", { name: "Skill Tree view" })
-      .evaluate((el) => el.scrollIntoView({ block: "start" }));
-    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
-    await page.getByRole("button", { name: "Full screen", exact: true }).click();
-    await page
-      .locator(".skill-graph-fullscreen")
-      .getByRole("link", { name: /, Available,/ })
-      .click();
-    await expect(page).toHaveURL(/\/skills\//);
-    await expect(page.locator(".skill-graph-fullscreen")).toBeHidden();
-    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-    // Two frames, so any late scrolling has happened.
-    await page.evaluate(
-      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+    // Two unrelated lines (no node in common) never run together for more than 12 px.
+    paths.forEach((a, i) =>
+      paths.slice(i + 1).forEach((b) => {
+        if (a.from === b.from || a.to === b.to || a.from === b.to || a.to === b.from) return;
+        let run = 0;
+        for (const p of a.samples) {
+          const near = b.samples.some((q) => Math.hypot(p.x - q.x, p.y - q.y) < 2.5);
+          run = near ? run + a.step : 0;
+          if (run > 12) {
+            found.push(`${a.from} to ${a.to} runs along ${b.from} to ${b.to}`);
+            break;
+          }
+        }
+      }),
     );
-    expect(await page.evaluate(() => window.scrollY)).toBe(0);
-  });
-
-  test("the legend shares the view toggle's row and the controls float on the canvas", async ({
-    page,
-  }) => {
-    await startAdventure(page, "Python Basics");
-    const graph = await openGraph(page, pythonBasics.outline.skills.length);
-    const controls = (await page.locator(".graph-controls").boundingBox())!;
-    expect(controls.height).toBeLessThanOrEqual(44);
-    const toggle = (await page.getByRole("group", { name: "Skill Tree view" }).boundingBox())!;
-    const legend = (await page.getByRole("list", { name: "Legend" }).boundingBox())!;
-    expect(legend.x).toBeGreaterThan(toggle.x + toggle.width);
-    expect(legend.y).toBeLessThan(toggle.y + toggle.height);
-    expect(legend.y + legend.height).toBeGreaterThan(toggle.y);
-    const canvas = (await graph.boundingBox())!;
-    expect(canvas.y - (toggle.y + toggle.height)).toBeCloseTo(16, 0);
-    expect(controls.y).toBeGreaterThanOrEqual(canvas.y);
-    for (const name of ["Show whole tree", "Back to next step", "Full screen"]) {
-      const label = page.getByRole("button", { name }).getByText(name);
-      expect((await label.boundingBox())!.width, name).toBeGreaterThan(20);
+    // The gap between levels is at least 24 px in layout pixels.
+    const levels = new Map<number, { start: number; end: number }>();
+    for (const r of boxes.values()) {
+      const start = down ? r.top : r.left;
+      const end = down ? r.bottom : r.right;
+      const key = Math.round(start / 4);
+      const level = levels.get(key);
+      levels.set(key, { start, end: Math.max(end, level?.end ?? end) });
     }
-  });
-});
-
-/** Completes the first Skill directly in the browser tests' database. */
-async function completeFirstSkill(adventureId: string) {
-  const client = createClient({ url: "file:./data/e2e.db" });
-  try {
-    await client.execute("PRAGMA busy_timeout = 10000");
-    const result = await client.execute({
-      sql: `INSERT INTO completion (id, skill_id, kind, completed_at)
-            SELECT lower(hex(randomblob(16))), id, 'self_reported', ?
-            FROM skill WHERE adventure_id = ? AND position = 0`,
-      args: [Date.now(), adventureId],
+    const ordered = [...levels.values()].sort((a, b) => a.start - b.start);
+    ordered.forEach((level, i) => {
+      if (i > 0 && level.start - ordered[i - 1].end < 23.5) found.push(`levels ${i - 1} and ${i} too close`);
     });
-    expect(result.rowsAffected).toBe(1);
-  } finally {
-    client.close();
-  }
-}
-
-/** The opening view's requirements. */
-function nextStepProblems(m: Measured, width: number) {
-  const c = m.canvas;
-  const problems = [...m.textProblems, ...m.underControls.map((id) => `${id} is under a control`)];
-  const available = m.nodes.filter((n) => n.available);
-  if (available.length === 0) problems.push("no Available Skill");
-  for (const { id, box } of available) {
-    if (box.left < c.left || box.top < c.top || box.right > c.right || box.bottom > c.bottom) {
-      problems.push(`${id} is not fully visible`);
+    // No connection handle is visible.
+    for (const handle of canvas.querySelectorAll(".react-flow__handle")) {
+      if (getComputedStyle(handle).opacity !== "0") found.push("a connection handle is visible");
     }
-  }
-  for (const n of m.nodes) {
-    if (n.nameSize < 14) problems.push(`${n.id} name is ${n.nameSize}px`);
-    if (width === 1440 && n.skill && n.box.width < 200) problems.push(`${n.id} is narrow`);
-    if (n.box.top < c.top - 0.5 && n.box.bottom > c.top + 0.5) problems.push(`${n.id} is cut`);
-  }
+    return [...new Set(found)];
+  });
   return problems;
 }
 
-for (const viewport of [DESKTOP, { width: 1280, height: 650 }, { width: 375, height: 800 }]) {
-  test.describe(`views at ${viewport.width}×${viewport.height}`, () => {
-    test.use({ viewport });
+/** Fit shows every node, Next centres the Skill, and no title is cut past two lines. */
+async function checkLargeTree(page: Page, url: string) {
+  await openMap(page, url);
+  await settledMap(page);
+  await page.getByRole("button", { name: "Fit", exact: true }).click();
+  const fitted: MapView = await settledMap(page);
+  expect(problemsFitted(fitted)).toEqual({ outside: [], underControls: [] });
+  expect(overlappingNodes(fitted)).toEqual([]);
+  for (const node of fitted.nodes) expect(node.nameLines).toBeLessThanOrEqual(2);
+  const unclamped = await page
+    .locator(".skill-node-name")
+    .evaluateAll((els) => els.filter((el) => getComputedStyle(el).webkitLineClamp !== "2").length);
+  expect(unclamped).toBe(0);
+  expect(await lineProblems(page)).toEqual([]);
+  // The Boss Quest comes after every Skill: below them, or to their right.
+  const bossNode = fitted.nodes.find((n) => n.testId === "boss-node")!;
+  for (const n of fitted.nodes.filter((n) => n.testId !== "boss-node")) {
+    expect(bossNode.top >= n.bottom - 0.5 || bossNode.left >= n.right - 0.5, n.name).toBe(true);
+  }
 
-    test("fit the canvas on opening, in full screen and after leaving it", async ({ page }) => {
-      await completeFirstSkill(await startAdventure(page, "Python Basics"));
-      await page.reload();
-      const graph = await openGraph(page, pythonBasics.outline.skills.length);
-      const overlay = page.locator(".skill-graph-fullscreen");
-      const positions = async () =>
-        (await measure(graph)).nodes.flatMap((n) => [n.box.left, n.box.top]);
-      const expectNextStep = () =>
-        expect.poll(async () => nextStepProblems(await measure(graph), viewport.width)).toEqual([]);
-      /** "Back to next step" gives the view the canvas had on arriving, within 1 px. */
-      const expectSameAfterBack = async () => {
-        const arrived = await positions();
-        await page.getByRole("button", { name: "Zoom out" }).click();
-        await expect.poll(positions).not.toEqual(arrived);
-        await page.getByRole("button", { name: "Back to next step" }).click();
-        await expect
-          .poll(async () =>
-            Math.max(...(await positions()).map((v, i) => Math.abs(v - arrived[i]))),
-          )
-          .toBeLessThanOrEqual(1);
-        expect((await measure(graph)).underControls).toEqual([]);
-      };
+  await page.getByRole("button", { name: "Next", exact: true }).click();
+  const next = await settledMap(page);
+  expect(problemsAfterNext(next)).toEqual([]);
+}
 
-      await expectNextStep();
-      await expectSameAfterBack();
+test("a 15-Skill tree opens fully fitted with readable titles, and its lines attach", async ({
+  page,
+}) => {
+  const { url, id } = await start(page, "Python Basics");
+  expect(await makeLarge(id)).toBeGreaterThan(0);
+  await openMap(page, url);
+  const opened = await settledMap(page);
+  expect(opened.nodes).toHaveLength(16);
+  // The whole tree fits at readable titles: no node is cut, and the zoom is at least 12/14.
+  const { outside } = problemsFitted(opened);
+  expect(outside).toEqual([]);
+  expect(opened.zoom).toBeGreaterThanOrEqual(12 / 14 - 0.001);
+  expect(problemsToolbar(opened).under).toEqual([]);
+  expect(Math.min(...opened.nodes.map((n) => n.namePx))).toBeGreaterThanOrEqual(11.99);
+  await checkLargeTree(page, url);
 
-      await page
-        .getByRole("group", { name: "Skill Tree view" })
-        .evaluate((el) => el.scrollIntoView({ block: "start" }));
-      const scrolled = await page.evaluate(() => window.scrollY);
-      expect(scrolled).toBeGreaterThan(0);
-      const pageView = await positions();
+  expect(await lineProblems(page)).toEqual([]);
+});
 
-      const enter = page.getByRole("button", { name: "Full screen", exact: true });
-      const exit = page.getByRole("button", { name: "Exit full screen" });
-      await enter.click();
-      await expect(overlay).toHaveCount(1);
-      await expect(exit).toHaveText("Exit full screen");
-      await expect(exit).not.toHaveAttribute("aria-pressed");
-      await expectNextStep();
-      await expectSameAfterBack();
+/** The top bar, canvas and toolbar span from `left` to `right` (within 1 px). */
+async function expectSpans(page: Page, left: number, right: number, at: string) {
+  for (const id of ["skill-graph", "map-toolbar"]) {
+    const box = (await page.getByTestId(id).boundingBox())!;
+    expect(Math.abs(box.x - left), `${id} left edge, ${at}`).toBeLessThanOrEqual(1);
+    expect(Math.abs(box.x + box.width - right), `${id} right edge, ${at}`).toBeLessThanOrEqual(1);
+  }
+  const bar = (await page.locator(".tree-bar").boundingBox())!;
+  expect(Math.abs(bar.x - left), `top bar left edge, ${at}`).toBeLessThanOrEqual(1);
+  expect(Math.abs(bar.x + bar.width - right), `top bar right edge, ${at}`).toBeLessThanOrEqual(1);
+}
 
-      // Leaving restores the scroll position, the page view and the focus.
-      const expectRestored = async () => {
-        await expect(overlay).toHaveCount(0);
-        await expect(enter).toBeFocused();
-        await expect
-          .poll(async () => Math.abs((await page.evaluate(() => window.scrollY)) - scrolled))
-          .toBeLessThanOrEqual(2);
-      };
-      await exit.click();
-      await expectRestored();
-      await expect
-        .poll(async () => Math.max(...(await positions()).map((v, i) => Math.abs(v - pageView[i]))))
-        .toBeLessThanOrEqual(2);
+test("the map fills the space beside the sidebar at 1920×1080", async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  const { url } = await start(page, "Python Basics");
+  await openMap(page, url);
+  const sidebar = (await page.locator(".shell-sidebar").boundingBox())!;
+  await expectSpans(page, sidebar.x + sidebar.width, 1920, "1920×1080 with the sidebar");
+});
 
-      // The whole-tree mode is kept too, fitted to each canvas.
-      await page.getByRole("button", { name: "Show whole tree" }).click();
-      await expect.poll(async () => (await measure(graph)).padding).toBeGreaterThanOrEqual(16);
-      expect((await measure(graph)).underControls).toEqual([]);
-      await enter.click();
-      await expect.poll(async () => (await measure(graph)).padding).toBeGreaterThanOrEqual(16);
-      await page.keyboard.press("Escape");
-      await expectRestored();
-      await expect.poll(async () => (await measure(graph)).padding).toBeGreaterThanOrEqual(16);
-    });
+test.describe("signed out", () => {
+  test.use({ storageState: { cookies: [], origins: [] } });
+
+  test("the demo map fills the window at 1440×900", async ({ page }) => {
+    await page.goto("/demo");
+    await expect(page.getByTestId("skill-graph")).toBeVisible();
+    await expectSpans(page, 0, 1440, "demo at 1440×900");
+  });
+});
+
+test("Enter opens a node after a drag that started on it and ended outside it", async ({
+  page,
+}) => {
+  const { url } = await start(page, "Python Basics");
+  await openMap(page, url);
+  const node = page.getByTestId("skill-node-running-python").or(
+    page.locator('[data-testid^="skill-node-"]').first(),
+  ).first();
+  const box = (await node.boundingBox())!;
+  const canvas = (await page.getByTestId("skill-graph").boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + 40, box.y + box.height / 2 + 40, { steps: 5 });
+  await page.mouse.move(canvas.x + canvas.width - 20, canvas.y + 20, { steps: 5 });
+  await page.mouse.up();
+  await node.getByRole("button").focus();
+  await page.keyboard.press("Enter");
+  // Enter selects the node; the inspector's action then opens its page.
+  await expect(page.getByTestId("inspector")).toBeVisible();
+  await page.getByTestId("inspector").locator("a.inspector-action").click();
+  await expect(page).toHaveURL(/\/skills\//);
+});
+
+/** No node is under the toolbar, which is 44 px and sits right under the canvas. */
+function expectClearOfToolbar(view: MapView, at: string) {
+  const { under, canvasEnd, toolbarHeight } = problemsToolbar(view);
+  expect(under, `under the toolbar, ${at}`).toEqual([]);
+  expect(canvasEnd, `canvas ends at the toolbar, ${at}`).toBe(true);
+  expect(Math.round(toolbarHeight), at).toBe(44);
+}
+
+for (const size of [
+  { width: 1024, height: 768 },
+  { width: 1440, height: 900 },
+]) {
+  test(`the 15-Skill tree has no node under the toolbar at ${size.width}×${size.height}, opened and after n`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(size);
+    const { url, id } = await start(page, "Python Basics");
+    expect(await makeLarge(id)).toBeGreaterThan(0);
+    await openMap(page, url);
+    expectClearOfToolbar(await settledMap(page), "opened");
+    await page.keyboard.press("n");
+    expectClearOfToolbar(await settledMap(page), "after n");
   });
 }
+
+test("the Chess Basics tree has no node under the toolbar at 1440×900", async ({ page }) => {
+  const { url } = await start(page, "Chess Basics");
+  await openMap(page, url);
+  expectClearOfToolbar(await settledMap(page), "opened");
+});
+
+test("a wide tree fits with no node under the controls", async ({ page }) => {
+  const { url, id } = await start(page, "Python Basics");
+  expect(await makeWide(id)).toBeGreaterThan(0);
+  await checkLargeTree(page, url);
+
+  // A wide tree runs left to right: each level is to the right of the one before.
+  const wide = await settledMap(page);
+  const boss = wide.nodes.find((n) => n.testId === "boss-node")!;
+  const skills = wide.nodes.filter((n) => n.testId !== "boss-node");
+  const root = skills.reduce((a, b) => (a.left < b.left ? a : b));
+  for (const n of skills) {
+    if (n !== root) expect(n.left, n.name).toBeGreaterThan(root.right);
+    expect(boss.left).toBeGreaterThan(n.right);
+  }
+
+  // In a phone-sized window the same tree runs top to bottom.
+  await page.setViewportSize({ width: 600, height: 900 });
+  await expect
+    .poll(async () => {
+      const now = await settledMap(page);
+      const last = now.nodes.find((n) => n.testId === "boss-node")!;
+      return now.nodes.every((n) => n.testId === "boss-node" || last.top > n.bottom);
+    })
+    .toBe(true);
+});
+
+test("long names stay within the two-line clamp", async ({ page }) => {
+  const { url, id } = await start(page, "Python Basics");
+  expect(await makeLongNames(id)).toBeGreaterThan(0);
+  await checkLargeTree(page, url);
+  expect((await readMap(page)).nodes.some((n) => n.nameLines === 2)).toBe(true);
+});

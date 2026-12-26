@@ -1,908 +1,278 @@
+import type { Locator } from "@playwright/test";
+import { raiseTotalXp } from "./complete-skills";
 import { createClient } from "./db";
-import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { definesGraphLibrary } from "./graph-library";
-import { measureCardFit } from "./graph-measure";
-import { measureLockedMessage } from "./locked-message";
-import { startStarterTree } from "./start-starter-tree";
-import { guitarBasics } from "@/domain/content/guitar-starter-tree";
 import { pythonBasics } from "@/domain/content/python-starter-tree";
-import { sampleGitBasics } from "@/domain/content/sample-starter-tree";
+import { start, startPython } from "./map-setup";
+import {
+  problemsAfterNext,
+  openMap,
+  measureSelected,
+  prerequisiteNames,
+  problemsFitted,
+  settledMap,
+  type Rect,
+} from "./map-measure";
 
-const TREE_TITLE = "Sample: Git Basics";
-const SKILLS = sampleGitBasics.outline.skills;
-const PREREQUISITE_COUNT = SKILLS.reduce((n, s) => n + s.prerequisites.length, 0);
-// Prerequisite order puts the root Skills first, in the tree's own order.
-const FIRST = SKILLS.find((s) => s.id === "repo-basics")!;
-const SECOND_ROOT = SKILLS.find((s) => s.id === "git-config")!;
+// The Skill Tree map as a workspace: top bar, clicks, keyboard, controls and shortcuts
+// (ticket 04). Rewrites of the Graph view's tests: see the redesign's test-change log for ticket 04.
 
-async function startTree(page: Page) {
-  await page.goto("/");
-  await startStarterTree(page, TREE_TITLE);
-}
+test.use({ viewport: { width: 1440, height: 900 } });
 
-/** A Skill's graph node, found by its name (an Adventure's Skill ids are generated). */
-function nodeNamed(graph: Locator, name: string) {
-  return graph.locator('[data-testid^="skill-node-"]', { hasText: new RegExp(`^${name}`) });
-}
-
-/** True when the whole element is inside the graph area. */
-async function insideGraph(graph: Locator, el: Locator) {
-  const g = await graph.boundingBox();
-  const b = await el.boundingBox();
-  if (!g || !b) return false;
-  return (
-    b.x >= g.x && b.y >= g.y && b.x + b.width <= g.x + g.width && b.y + b.height <= g.y + g.height
-  );
-}
-
-test("the graph shows every Skill, the Boss Quest and every Prerequisite line", async ({
+test("the page does not scroll; a 52 px top bar sits over a canvas that fills the rest", async ({
   page,
 }) => {
-  await page.goto("/");
-  await startStarterTree(page, TREE_TITLE);
+  const { url } = await startPython(page);
+  await openMap(page, url);
+  const view = await settledMap(page);
+  expect(view.scrollHeight).toBeLessThanOrEqual(view.window.height);
+  const bar = (await page.locator(".tree-bar").boundingBox())!;
+  expect(bar.height).toBe(52);
+  expect(Math.abs(view.canvas.top - (bar.y + bar.height))).toBeLessThanOrEqual(1);
+  // The canvas ends at the 44 px toolbar, which ends at the window's bottom.
+  expect(Math.abs(view.toolbar.bottom - view.window.height)).toBeLessThanOrEqual(1);
+  expect(view.toolbar.height).toBe(44);
+  expect(Math.abs(view.canvas.bottom - view.toolbar.top)).toBeLessThanOrEqual(1);
 
-  // The List view is the default.
+  const heading = page.getByRole("heading", { level: 1, name: /^Python Basics/ });
+  // One line, cut with an ellipsis; the full name is the tooltip.
+  await expect(heading).toHaveAttribute("title", /^Python Basics/);
+  await expect(heading).toHaveCSS("white-space", "nowrap");
+  await expect(page.locator(".tree-bar-count")).toHaveText(/^3\/\d+ Skills$/);
+  await expect(page.getByText("Boss Quest: Locked")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Map", exact: true })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(page.getByRole("button", { name: "Full screen" })).toHaveCount(0);
+
+  await page.getByRole("button", { name: "List", exact: true }).click();
   await expect(page.getByTestId("skill-graph")).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "Repository Basics" })).toBeVisible();
-
-  await page.getByRole("button", { name: "Graph view" }).click();
-  const graph = page.getByTestId("skill-graph");
-  await expect(graph).toBeVisible();
-  await expect(graph.locator('[data-testid^="skill-node-"]')).toHaveCount(SKILLS.length);
-  await expect(graph.getByTestId("boss-node")).toBeVisible();
-  await expect(graph.locator('[data-testid^="rf__edge-prereq:"]')).toHaveCount(
-    PREREQUISITE_COUNT,
-  );
-  await expect(page.getByRole("link", { name: "Repository Basics" })).toBeVisible();
-
-  // A Locked Skill shows its remaining Prerequisites.
-  await graph.getByRole("button", { name: "Staging and Committing" }).click();
-  await expect(page.getByTestId("locked-prerequisites")).toContainText(
-    "Staging and Committing needs first: Repository Basics",
-  );
-
-  // Back to the List view.
-  await page.getByRole("button", { name: "List view" }).click();
-  await expect(page.getByTestId("skill-graph")).toHaveCount(0);
-  await expect(page.getByRole("heading", { name: "Boss Quest" })).toBeVisible();
-});
-
-test.describe("at 1440×900", () => {
-  test.use({ viewport: { width: 1440, height: 900 } });
-
-  // The next two tests need a tree too tall to fit in the opened view: the sample tree
-  // fits at a readable zoom, Boss Quest included.
-  const TALL_SKILLS = pythonBasics.outline.skills;
-  const TALL_FIRST = TALL_SKILLS.find((s) => s.name === "Running Python")!;
-  const TALL_DEEPEST = TALL_SKILLS.find((s) => s.name === "Files and Exceptions")!;
-
-  async function startTallTree(page: Page) {
-    await page.goto("/");
-    await startStarterTree(page, "Python Basics");
-  }
-
-  test("the graph opens readable on the next step, with zoom and whole-tree controls", async ({
-    page,
-  }) => {
-    await startTallTree(page);
-    await page.getByRole("button", { name: "Graph view" }).click();
-    const graph = page.getByTestId("skill-graph");
-    await expect(graph).toBeVisible();
-    const nodes = graph.locator('[data-testid^="skill-node-"]');
-    await expect(nodes).toHaveCount(TALL_SKILLS.length);
-    const boss = graph.getByTestId("boss-node");
-    const first = nodeNamed(graph, TALL_FIRST.name);
-
-    // It opens on the next step and the Skills around it, not on the whole tree.
-    await expect.poll(() => insideGraph(graph, first)).toBe(true);
-    expect(await insideGraph(graph, nodeNamed(graph, TALL_DEEPEST.name))).toBe(false);
-    expect(await insideGraph(graph, boss)).toBe(false);
-
-    // The graph fills the screen height that is left.
-    expect((await graph.boundingBox())!.height).toBeGreaterThan(600);
-
-    // Every node is at least 200 px wide, and its name is at least 14 px tall on screen.
-    for (const node of await nodes.all()) {
-      expect((await node.boundingBox())!.width).toBeGreaterThanOrEqual(200);
-    }
-    const nameSize = await first.getByRole("link").evaluate((el) => {
-      const scale = el.getBoundingClientRect().width / (el as HTMLElement).offsetWidth;
-      return parseFloat(getComputedStyle(el).fontSize) * scale;
-    });
-    expect(nameSize).toBeGreaterThanOrEqual(14);
-
-    // A legend explains the three states.
-    const legend = page.getByRole("list", { name: "Legend" });
-    for (const state of ["Locked", "Available", "Completed"]) {
-      await expect(legend).toContainText(state);
-    }
-
-    // The controls have names, take the keyboard, and change the view.
-    const width = async () => (await first.boundingBox())!.width;
-    const before = await width();
-    const zoomIn = page.getByRole("button", { name: "Zoom in" });
-    await zoomIn.focus();
-    await page.keyboard.press("Enter");
-    await expect.poll(width).toBeGreaterThan(before);
-    const zoomed = await width();
-    const zoomOut = page.getByRole("button", { name: "Zoom out" });
-    await zoomOut.focus();
-    await page.keyboard.press("Enter");
-    await expect.poll(width).toBeLessThan(zoomed);
-
-    const whole = page.getByRole("button", { name: "Show whole tree" });
-    await whole.focus();
-    await page.keyboard.press("Enter");
-    await expect.poll(() => insideGraph(graph, boss)).toBe(true);
-    for (const node of await nodes.all()) {
-      expect(await insideGraph(graph, node)).toBe(true);
-    }
-
-    // Back to the next step at a readable size.
-    await page.getByRole("button", { name: "Back to next step" }).click();
-    await expect.poll(() => insideGraph(graph, boss)).toBe(false);
-    await expect.poll(width).toBeGreaterThanOrEqual(200);
-  });
-
-  test("keyboard focus on a Skill pans the graph to it", async ({ page }) => {
-    await startTallTree(page);
-    await page.getByRole("button", { name: "Graph view" }).click();
-    const graph = page.getByTestId("skill-graph");
-    await expect(nodeNamed(graph, TALL_FIRST.name)).toBeVisible();
-    await expect.poll(() => insideGraph(graph, nodeNamed(graph, TALL_FIRST.name))).toBe(true);
-
-    const far = nodeNamed(graph, TALL_DEEPEST.name);
-    expect(await insideGraph(graph, far)).toBe(false);
-    await page.keyboard.press("Tab");
-    await graph.getByRole("button", { name: new RegExp(`^${TALL_DEEPEST.name}, Locked`) }).focus();
-    await expect.poll(() => insideGraph(graph, far)).toBe(true);
-  });
-});
-
-const SKILL_NODES = '[data-testid^="skill-node-"]';
-const ALL_NODES = `${SKILL_NODES}, [data-testid="boss-node"]`;
-const TRANSPARENT = "rgba(0, 0, 0, 0)";
-
-/** The smallest on-screen size of a Skill name in the graph, in px. */
-function smallestNameSize(graph: Locator) {
-  return graph.locator(`${SKILL_NODES} .skill-node-name`).evaluateAll((els) =>
-    Math.min(
-      ...els.map((el) => {
-        const scale = el.getBoundingClientRect().width / (el as HTMLElement).offsetWidth;
-        return parseFloat(getComputedStyle(el).fontSize) * scale;
-      }),
-    ),
-  );
-}
-
-/** True when every Skill node and the Boss Quest is inside the graph and none overlap. */
-async function wholeTreeShownWithoutOverlap(graph: Locator) {
-  const g = await graph.boundingBox();
-  if (!g) return false;
-  const boxes = await graph.locator(ALL_NODES).evaluateAll((els) =>
-    els.map((el) => {
-      const r = el.getBoundingClientRect();
-      return { x: r.x, y: r.y, w: r.width, h: r.height };
-    }),
-  );
-  const inside = boxes.every(
-    (b) => b.x >= g.x && b.y >= g.y && b.x + b.w <= g.x + g.width && b.y + b.h <= g.y + g.height,
-  );
-  const overlap = boxes.some((a, i) =>
-    boxes.some(
-      (b, j) => i < j && a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h,
-    ),
-  );
-  return inside && !overlap;
-}
-
-const VIEWPORTS = [
-  ["desktop", { width: 1440, height: 900 }],
-  ["phone", { width: 375, height: 800 }],
-] as const;
-
-for (const [name, viewport] of VIEWPORTS) {
-  test.describe(`the open canvas on a ${name}`, () => {
-    test.use({ viewport });
-
-    test("has no border, rounded box or panel, and is as wide as the page content", async ({
-      page,
-    }) => {
-      await startTree(page);
-      await page.getByRole("button", { name: "Graph view" }).click();
-      const graph = page.getByTestId("skill-graph");
-      await expect(graph).toBeVisible();
-
-      const style = await graph.evaluate((el) => {
-        const of = (e: Element) => {
-          const cs = getComputedStyle(e);
-          return {
-            borders: [cs.borderTopWidth, cs.borderRightWidth, cs.borderBottomWidth, cs.borderLeftWidth],
-            radius: cs.borderTopLeftRadius,
-            background: cs.backgroundColor,
-            image: cs.backgroundImage,
-          };
-        };
-        return {
-          canvas: of(el),
-          flow: of(el.querySelector(".react-flow")!),
-          row: of(document.querySelector(".view-row")!),
-        };
-      });
-      for (const part of [style.canvas, style.flow, style.row]) {
-        expect(part.borders).toEqual(["0px", "0px", "0px", "0px"]);
-        expect(part.radius).toBe("0px");
-        expect(part.background).toBe(TRANSPARENT);
-        expect(part.image).toBe("none");
-      }
-
-      // As wide as the content column (the header card above it spans that column).
-      const content = (await page
-        .locator("section[aria-labelledby='adventure-title']")
-        .boundingBox())!;
-      const box = (await graph.boundingBox())!;
-      expect(box.width).toBeGreaterThanOrEqual(content.width - 1);
-      // Between 60% and 100% of the window height, so it can be on screen at once.
-      expect(box.height).toBeGreaterThanOrEqual(viewport.height * 0.6);
-      expect(box.height).toBeLessThanOrEqual(viewport.height);
-
-      // The toggle and legend row sits directly above the canvas.
-      const row = (await page.locator(".view-row").boundingBox())!;
-      expect(box.y - (row.y + row.height)).toBeLessThanOrEqual(24);
-      expect(box.y - (row.y + row.height)).toBeGreaterThanOrEqual(0);
-      // The controls float inside the canvas, at its top-right.
-      const controls = (await page.locator(".graph-controls").boundingBox())!;
-      expect(controls.y - box.y).toBeCloseTo(10, 0);
-      expect(box.x + box.width - (controls.x + controls.width)).toBeCloseTo(10, 0);
-    });
-  });
-}
-
-for (const [name, viewport] of VIEWPORTS) {
-  test.describe(`the Locked Skill message on a ${name}`, () => {
-    test.use({ viewport, reducedMotion: "reduce" });
-
-    const LOCKED = pythonBasics.outline.skills.find((s) => s.id === "variables-types")!;
-    const ROOT = pythonBasics.outline.skills.find((s) => s.id === "running-python")!;
-    const CLEAR = { insideWindow: true, insideCanvas: true, covers: [] };
-
-    async function placement(page: Page) {
-      const { insideWindow, insideCanvas, covers } = await measureLockedMessage(page, LOCKED.name);
-      return { insideWindow, insideCanvas, covers };
-    }
-
-    test("shows in view on the canvas, clear of the chosen Skill and the controls", async ({
-      page,
-    }) => {
-      await page.goto("/");
-      await startStarterTree(page, "Python Basics");
-      const graph = page.getByTestId("skill-graph");
-      const chosen = nodeNamed(graph, LOCKED.name);
-      const button = chosen.getByRole("button");
-      const message = page.getByTestId("locked-prerequisites");
-      const text = `${LOCKED.name} needs first: ${ROOT.name}`;
-      const toggle = page.getByRole("group", { name: "Skill Tree view" });
-      const toggleToTop = () => toggle.evaluate((el) => el.scrollIntoView({ block: "start" }));
-      /** Waits for the opening view, then brings the Locked Skill onto the canvas. */
-      async function reachLockedSkill() {
-        await expect.poll(() => insideGraph(graph, nodeNamed(graph, ROOT.name))).toBe(true);
-        await button.focus();
-        await expect.poll(() => insideGraph(graph, chosen)).toBe(true);
-      }
-
-      // In the page view, with the List/Graph toggle at the top of the window.
-      await page.getByRole("button", { name: "Graph view" }).click();
-      await reachLockedSkill();
-      await toggleToTop();
-      await button.click();
-      await expect(message).toHaveText(text);
-      await expect(message).toHaveRole("status");
-      expect(Math.abs((await toggle.boundingBox())!.y)).toBeLessThanOrEqual(1);
-      await expect.poll(() => placement(page)).toEqual(CLEAR);
-
-      // Panning the chosen Skill under the message moves the message out of its way.
-      const from = (await chosen.boundingBox())!;
-      const to = (await message.boundingBox())!;
-      await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
-      await page.mouse.down();
-      await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 10 });
-      await page.mouse.up();
-      await expect.poll(async () => (await message.boundingBox())!.y).toBeLessThan(to.y);
-      await expect.poll(() => placement(page)).toEqual(CLEAR);
-
-      // Chosen in full screen.
-      await page.reload();
-      await page.waitForLoadState("networkidle");
-      await page.getByRole("button", { name: "Graph view" }).click();
-      await page.getByRole("button", { name: "Full screen" }).click();
-      await reachLockedSkill();
-      await button.click();
-      await expect(message).toHaveText(text);
-      await expect.poll(() => placement(page)).toEqual(CLEAR);
-
-      // Leaving the view dismisses it.
-      await page.keyboard.press("Escape");
-      await page.getByRole("button", { name: "List view" }).click();
-      await expect(message).toHaveCount(0);
-    });
-  });
-}
-
-test.describe("exploring the graph at 1440×900", () => {
-  test.use({ viewport: { width: 1440, height: 900 } });
-
-  async function openGraph(page: Page) {
-    await startTree(page);
-    await page.getByRole("button", { name: "Graph view" }).click();
-    const graph = page.getByTestId("skill-graph");
-    const first = nodeNamed(graph, FIRST.name);
-    await expect(first).toBeVisible();
-    await expect.poll(() => insideGraph(graph, first)).toBe(true);
-    return { graph, first };
-  }
-
-  test("dragging an empty part of the canvas pans the graph", async ({ page }) => {
-    const { graph, first } = await openGraph(page);
-    const g = (await graph.boundingBox())!;
-    const before = (await first.boundingBox())!;
-    // Empty space at the left edge, clear of every node.
-    const x = g.x + 30;
-    const y = g.y + 120;
-    await page.mouse.move(x, y);
-    await page.mouse.down();
-    await page.mouse.move(x + 60, y + 40, { steps: 10 });
-    await page.mouse.move(x + 120, y + 80, { steps: 10 });
-    await page.mouse.up();
-    await expect
-      .poll(async () => {
-        const after = (await first.boundingBox())!;
-        return [Math.round(after.x - before.x), Math.round(after.y - before.y)];
-      })
-      .toEqual([120, 80]);
-    // Zoom did not change.
-    expect((await first.boundingBox())!.width).toBeCloseTo(before.width, 0);
-  });
-
-  test("the wheel scrolls the page, and zooms only in full screen", async ({ page }) => {
-    const { graph, first } = await openGraph(page);
-    const scrollY = () => page.evaluate(() => window.scrollY);
-    const g = (await graph.boundingBox())!;
-    await page.mouse.move(g.x + 30, Math.max(g.y, 0) + 150);
-    const width = (await first.boundingBox())!.width;
-    const top = await scrollY();
-    await page.mouse.wheel(0, 300);
-    await expect.poll(scrollY).toBeGreaterThan(top);
-    expect((await first.boundingBox())!.width).toBeCloseTo(width, 0);
-
-    // In full screen the wheel zooms and the page stays where it is.
-    await page.getByRole("button", { name: "Full screen" }).click();
-    const fixed = await scrollY();
-    await expect.poll(() => insideGraph(graph, first)).toBe(true);
-    const fullWidth = (await first.boundingBox())!.width;
-    const area = (await graph.boundingBox())!;
-    await page.mouse.move(area.x + 30, area.y + 150);
-    await page.mouse.wheel(0, -300);
-    await expect.poll(async () => (await first.boundingBox())!.width).toBeGreaterThan(fullWidth);
-    expect(await scrollY()).toBe(fixed);
-  });
-
-  test("full screen fills the window; Escape and the control exit and return focus", async ({
-    page,
-  }) => {
-    const { graph, first } = await openGraph(page);
-    const button = page.getByRole("button", { name: "Full screen" });
-    const overlay = page.locator(".skill-graph-wrap");
-    const htmlOverflow = () =>
-      page.evaluate(() => getComputedStyle(document.documentElement).overflow);
-    const exit = page.getByRole("button", { name: "Exit full screen" });
-    await expect(button).toHaveText("Full screen");
-    await expect(button).not.toHaveAttribute("aria-pressed");
-    await expect(page.locator(".skill-graph-fullscreen")).toHaveCount(0);
-    const pageHeight = (await graph.boundingBox())!.height;
-
-    await button.focus();
-    await page.keyboard.press("Enter");
-    await expect(exit).toHaveText("Exit full screen");
-    await expect(exit).toBeFocused();
-    await expect(page.locator(".skill-graph-fullscreen")).toHaveCount(1);
-    expect(await overlay.boundingBox()).toEqual({ x: 0, y: 0, width: 1440, height: 900 });
-    expect(await htmlOverflow()).toBe("hidden");
-    await expect.poll(() => insideGraph(graph, first)).toBe(true);
-
-    // Escape exits, even with focus on a Skill, and returns focus to the control.
-    await first.getByRole("link").focus();
-    await page.keyboard.press("Escape");
-    await expect(page.locator(".skill-graph-fullscreen")).toHaveCount(0);
-    await expect(button).toBeFocused();
-    expect(await htmlOverflow()).not.toBe("hidden");
-    expect((await graph.boundingBox())!.height).toBe(pageHeight);
-
-    // The same control exits too.
-    await button.click();
-    await expect(page.locator(".skill-graph-fullscreen")).toHaveCount(1);
-    await exit.click();
-    await expect(page.locator(".skill-graph-fullscreen")).toHaveCount(0);
-    await expect(button).toBeFocused();
-  });
-});
-
-test.describe("the whole Python Basics tree at 1440×900", () => {
-  test.use({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
-
-  async function openPythonGraph(page: Page) {
-    await page.goto("/");
-    await startStarterTree(page, "Python Basics");
-    await page.getByRole("button", { name: "Graph view" }).click();
-    const graph = page.getByTestId("skill-graph");
-    await expect(graph.locator(SKILL_NODES)).toHaveCount(pythonBasics.outline.skills.length);
-    return graph;
-  }
-
-  test("shows every Skill and the Boss Quest, apart, with names readable", async ({ page }) => {
-    const graph = await openPythonGraph(page);
-    await page.getByRole("button", { name: "Show whole tree" }).click();
-    await expect.poll(() => wholeTreeShownWithoutOverlap(graph)).toBe(true);
-    expect(await graph.locator(ALL_NODES).count()).toBe(pythonBasics.outline.skills.length + 1);
-    expect(await smallestNameSize(graph)).toBeGreaterThanOrEqual(10);
-
-    // The same in full screen, where the names are larger.
-    await page.getByRole("button", { name: "Full screen" }).click();
-    await page.getByRole("button", { name: "Show whole tree" }).click();
-    await expect.poll(() => wholeTreeShownWithoutOverlap(graph)).toBe(true);
-    expect(await smallestNameSize(graph)).toBeGreaterThanOrEqual(12);
-  });
-
-  test("zoom and pan are static with reduced motion", async ({ page }) => {
-    const graph = await openPythonGraph(page);
-    const first = nodeNamed(graph, pythonBasics.outline.skills[0].name);
-    const width = async () => (await first.boundingBox())!.width;
-    const frames = () =>
-      page.evaluate(
-        () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
-      );
-    await expect(first).toBeVisible();
-    await frames();
-    const before = await width();
-    await page.getByRole("button", { name: "Zoom out" }).click();
-    await frames();
-    const jumped = await width();
-    expect(jumped).toBeLessThan(before);
-    // No glide: the size is already final one frame later and stays there.
-    await page.waitForTimeout(400);
-    expect(await width()).toBeCloseTo(jumped, 0);
-  });
-});
-
-test("the List view shows Skill cards, a progress header and a Continue action", async ({
-  page,
-}) => {
-  await startTree(page);
-
-  // Progress header: a completion bar, the percentage and XP earned.
-  await expect(page.getByRole("progressbar", { name: "Adventure progress" })).toBeVisible();
-  await expect(
-    page.getByText(/^\d+% complete · \d+ of \d+ Skills · Boss Quest to go · \d+ XP earned$/),
-  ).toBeVisible();
-
-  // Continue goes to the first Available Skill in Prerequisite order.
-  const next = page.getByRole("link", { name: "Continue", exact: true });
-  const firstHref = await page
-    .getByRole("link", { name: FIRST.name, exact: true })
-    .getAttribute("href");
-  expect(firstHref).toMatch(/\/skills\//);
-  await expect(next).toHaveAttribute("href", firstHref!);
-  // Scoped to the visible page: earlier routes stay in the DOM, hidden.
-  await expect(page.getByRole("main").getByText(`Recommended next: ${FIRST.name}`)).toBeVisible();
-
-  // Skills are grouped by state, then the Boss Quest.
-  const groups = await page.getByRole("heading", { level: 2 }).allInnerTexts();
-  expect(groups.map((g) => g.toLowerCase())).toEqual(["available", "locked", "boss quest"]);
-  // Each section is named by its capitalised state.
-  for (const name of ["Available", "Locked"]) {
-    await expect(
-      page.getByRole("main").getByRole("region", { name, exact: true }),
-    ).toBeVisible();
-  }
-
-  const card = (name: string) =>
-    page.getByRole("listitem").filter({ has: page.getByText(name, { exact: true }) });
-  const available = card(FIRST.name);
-  await expect(available).toContainText("Available");
-  await expect(available).toContainText(`Tier ${FIRST.tier}`);
-  await expect(available).toContainText("XP");
-  await expect(available.getByRole("link", { name: FIRST.name, exact: true })).toBeVisible();
-
-  const locked = card("Staging and Committing");
-  await expect(locked).toContainText("Locked");
-  await expect(locked).toContainText(`Needs first: ${FIRST.name}`);
-  await expect(locked.getByRole("link")).toHaveCount(0);
-
-  // The Boss Quest is a distinct card: Locked, with only a link to its page,
-  // which explains what it needs.
-  const bossCard = page.locator("section[aria-labelledby='boss-quest']");
-  await expect(bossCard).toContainText("Locked");
-  await expect(bossCard.getByRole("link")).toHaveCount(1);
-  await expect(bossCard.getByRole("link")).toHaveAttribute(
-    "href",
-    `${new URL(page.url()).pathname}/boss`,
-  );
-
-  // Pass the first Skill: its card shows Verified and Continue moves on.
-  await next.click();
-  await expect(page.getByRole("heading", { name: "Knowledge Quest" })).toBeVisible();
-  const quest = sampleGitBasics.skills[FIRST.id].quest;
-  if (quest.type !== "knowledge") throw new Error("Expected a Knowledge Quest.");
-  for (const q of quest.questions) {
-    const correct = q.options.find((o) => o.correct)!;
-    await page
-      .getByRole("group", { name: q.text, exact: true })
-      .getByRole("radio", { name: correct.text, exact: true })
-      .check();
-  }
-  await page.getByRole("button", { name: "Submit Attempt" }).click();
-  await expect(page.getByRole("heading", { name: "Quest passed" })).toBeVisible();
-  await page.getByRole("link", { name: "Back to Skill Tree" }).click();
-  await page.waitForURL((url) => /^\/adventures\/[^/]+$/.test(url.pathname), { timeout: 30_000 });
-  await expect(page.getByRole("heading", { level: 1, name: TREE_TITLE })).toBeVisible();
-  await expect(card(FIRST.name)).toContainText("Completed");
-  await expect(card(FIRST.name)).toContainText("Verified");
-  const secondHref = await page
-    .getByRole("link", { name: SECOND_ROOT.name, exact: true })
-    .getAttribute("href");
-  await expect(page.getByRole("link", { name: "Continue", exact: true })).toHaveAttribute(
-    "href",
-    secondHref!,
-  );
-  await expect(page.getByRole("main").getByText(`Recommended next: ${SECOND_ROOT.name}`)).toBeVisible();
-});
-
-test("the graph library is downloaded only when the Graph view is first shown", async ({
-  page,
-}) => {
-  // Every script response body, by URL, so the graph library is found by content.
-  const bodies = new Map<string, Promise<string>>();
-  page.on("response", (r) => {
-    if (r.request().resourceType() === "script") {
-      bodies.set(r.url(), r.text().catch(() => ""));
-    }
-  });
-  const withGraphLibrary = async () => {
-    const found: string[] = [];
-    for (const [url, body] of bodies) {
-      if (definesGraphLibrary(await body)) found.push(url);
-    }
-    return found;
-  };
-
-  await startTree(page);
-  await expect(page.getByRole("link", { name: FIRST.name })).toBeVisible();
-  await page.waitForLoadState("networkidle");
-  await expect(page.locator(".react-flow")).toHaveCount(0);
-  // The List view's scripts do not contain the graph library.
-  expect(bodies.size).toBeGreaterThan(0);
-  expect(await withGraphLibrary()).toEqual([]);
-
-  await page.getByRole("button", { name: "Graph view" }).click();
+  await page.getByRole("button", { name: "Map", exact: true }).click();
   await expect(page.getByTestId("skill-graph")).toBeVisible();
-  // A script containing it loads after Graph view is clicked.
-  await expect.poll(async () => (await withGraphLibrary()).length).toBeGreaterThan(0);
 });
 
-test.describe("full screen keeps focus inside the overlay at 1440×900", () => {
-  test.use({ viewport: { width: 1440, height: 900 } });
+test("a click selects a Skill without navigating; a Locked Skill's Needs lists its Prerequisites", async ({
+  page,
+}) => {
+  const { url, id } = await startPython(page);
+  await openMap(page, url);
+  const locked = page.locator('[data-testid^="skill-node-"]', { hasText: "Locked" }).first();
+  const lockedName = (await locked.locator(".skill-node-name").innerText()).trim();
+  await locked.getByRole("button").click();
+  const inspector = page.getByTestId("inspector");
+  await expect(inspector.getByRole("heading", { level: 2, name: lockedName })).toBeVisible();
+  await expect(page).toHaveURL(/\?skill=/);
+  expect(new URL(page.url()).pathname).toBe(new URL(url).pathname);
+  const needs = inspector.getByRole("region", { name: "Needs" });
+  expect(await needs.getByRole("button").count()).toBeGreaterThan(0);
+  await expect(needs.getByRole("button").first()).toContainText(/Locked|Available|Completed/);
+  // A Locked Skill has no action.
+  await expect(inspector.getByRole("link")).toHaveCount(0);
 
-  test("Tab and Shift+Tab never leave the overlay, and the page behind is inert", async ({
-    page,
-  }) => {
-    await startTree(page);
-    await page.getByRole("button", { name: "Graph view" }).click();
-    await expect(nodeNamed(page.getByTestId("skill-graph"), FIRST.name)).toBeVisible();
-    const button = page.getByRole("button", { name: "Full screen" });
-    await button.click();
-    await expect(page.getByRole("button", { name: "Exit full screen" })).toBeVisible();
-    await expect(page.locator(".skill-graph-fullscreen")).toHaveCount(1);
-
-    const insideOverlay = () =>
-      page.evaluate(() => !!document.activeElement?.closest(".skill-graph-fullscreen"));
-    // The header and the view toggle sit behind the overlay, so they are inert.
-    const behindIsInert = await page.evaluate(() => {
-      const behind = [
-        ...document.querySelectorAll("header a, header button"),
-        ...document.querySelectorAll("[aria-label='Skill Tree view'] button"),
-      ];
-      return behind.length > 0 && behind.every((el) => !!el.closest("[inert]"));
-    });
-    expect(behindIsInert).toBe(true);
-
-    for (let i = 0; i < 25; i++) {
-      await page.keyboard.press("Tab");
-      expect(await insideOverlay(), `Tab press ${i + 1}`).toBe(true);
-    }
-    for (let i = 0; i < 25; i++) {
-      await page.keyboard.press("Shift+Tab");
-      expect(await insideOverlay(), `Shift+Tab press ${i + 1}`).toBe(true);
-    }
-
-    // Leaving full screen restores the page and returns focus to the control.
-    await page.keyboard.press("Escape");
-    await expect(page.locator(".skill-graph-fullscreen")).toHaveCount(0);
-    await expect(button).toBeFocused();
-    await expect(page.locator("[inert]")).toHaveCount(0);
-  });
+  await page.locator(".skill-node-recommended").getByRole("button").click();
+  await expect(inspector.getByRole("link", { name: "Start Lesson" })).toBeVisible();
+  await inspector.getByRole("link", { name: "Start Lesson" }).click();
+  await expect(page).toHaveURL(new RegExp(`/adventures/${id}/skills/`));
 });
 
-test.describe("the Boss Quest name wraps, never clipped", () => {
-  test.use({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
-  const BOSS_NAME = `Boss Quest: ${pythonBasics.outline.bossQuests[0].name}`;
-
-  /** The name shows in full: its text fits its box, and the box fits inside the node. */
-  async function expectNameUnclipped(graph: Locator) {
-    const name = graph.locator('[data-testid="boss-node"] .boss-node-name');
-    await expect(name).toContainText(BOSS_NAME);
-    const result = await name.evaluate((el) => {
-      const cs = getComputedStyle(el);
-      const node = el.closest('[data-testid="boss-node"]')!.getBoundingClientRect();
-      const box = el.getBoundingClientRect();
-      return {
-        fitsHeight: el.scrollHeight <= el.clientHeight + 1,
-        fitsWidth: el.scrollWidth <= el.clientWidth + 1,
-        clamp: cs.getPropertyValue("-webkit-line-clamp"),
-        ellipsis: cs.textOverflow === "ellipsis",
-        insideNode: box.bottom <= node.bottom + 0.5 && box.right <= node.right + 0.5,
-      };
-    });
-    expect(result.fitsHeight).toBe(true);
-    expect(result.fitsWidth).toBe(true);
-    expect(result.ellipsis).toBe(false);
-    expect(["none", ""]).toContain(result.clamp);
-    expect(result.insideNode).toBe(true);
+test("a selected node stays clear of the inspector, beside the canvas and over its edge", async ({
+  page,
+}) => {
+  const { url } = await startPython(page);
+  for (const width of [1440, 1000]) {
+    await page.setViewportSize({ width, height: 900 });
+    await openMap(page, url);
+    const locked = page.locator('[data-testid^="skill-node-"]', { hasText: "Locked" }).last();
+    const testId = (await locked.getAttribute("data-testid"))!;
+    await locked.getByRole("button").click();
+    await expect(page.getByTestId("inspector")).toBeVisible();
+    await settledMap(page);
+    const measured = await measureSelected(page, testId);
+    expect(measured.insideCanvas, `${width}: inside the canvas`).toBe(true);
+    expect(measured.underInspector, `${width}: clear of the inspector`).toBe(false);
   }
-
-  test("is fully visible in the default view, the whole tree and full screen", async ({
-    page,
-  }) => {
-    await page.goto("/");
-    await startStarterTree(page, "Python Basics");
-    const graph = page.getByTestId("skill-graph");
-    const openGraph = async () => {
-      await page.getByRole("button", { name: "Graph view" }).click();
-      await expect(graph.locator(SKILL_NODES)).toHaveCount(pythonBasics.outline.skills.length);
-    };
-    await openGraph();
-    await expectNameUnclipped(graph);
-    // The node is as tall as its content, with no stretched space, and a short name
-    // takes one line (unzoomed px).
-    const boss = graph.getByTestId("boss-node");
-    const sizes = () =>
-      boss.evaluate((el) => {
-        const card = el as HTMLElement;
-        const content = card.querySelector<HTMLElement>(".skill-node-content")!;
-        const name = card.querySelector<HTMLElement>(".boss-node-name")!;
-        const borders = card.offsetHeight - card.clientHeight;
-        return {
-          stretched: Math.abs(card.offsetHeight - (content.offsetHeight + borders)),
-          nameLines: Math.round(name.offsetHeight / parseFloat(getComputedStyle(name).lineHeight)),
-        };
-      });
-    const expectNaturalHeight = async () => {
-      await expect.poll(async () => (await sizes()).stretched).toBeLessThanOrEqual(1);
-      const fit = await measureCardFit(page);
-      expect(fit.cardsWithClippedContent.filter((c) => c.card === "Boss Quest")).toEqual([]);
-      expect(fit.namesCut.filter((c) => c.card === "Boss Quest")).toEqual([]);
-    };
-    await expectNaturalHeight();
-
-    await page.getByRole("button", { name: "Show whole tree" }).click();
-    await expect.poll(() => wholeTreeShownWithoutOverlap(graph)).toBe(true);
-    await expectNameUnclipped(graph);
-
-    await page.getByRole("button", { name: "Full screen" }).click();
-    await page.getByRole("button", { name: "Show whole tree" }).click();
-    await expect.poll(() => wholeTreeShownWithoutOverlap(graph)).toBe(true);
-    await expectNameUnclipped(graph);
-
-    // A short name, in this test's own Adventure, takes one line.
-    const client = createClient({ url: "file:./data/e2e.db" });
-    try {
-      await client.execute("PRAGMA busy_timeout = 10000");
-      await client.execute({
-        sql: "UPDATE boss_quest SET name = ? WHERE adventure_id = ?",
-        args: ["Finale", new URL(page.url()).pathname.split("/").pop()!],
-      });
-    } finally {
-      client.close();
-    }
-    await page.reload();
-    await openGraph();
-    await expectNaturalHeight();
-    expect((await sizes()).nameLines).toBe(1);
-  });
 });
 
-test.describe("a long Boss Quest name stays clear of its state and play link", () => {
-  test.use({ reducedMotion: "reduce" });
-  // 79 characters; generated names have no length limit.
-  const LONG_NAME =
-    "The Python Apprentice's Grand Capstone: Build and Ship a Real Command-Line Tool";
-
-  /** Changes the test's own Adventure directly in the browser tests' database. */
-  async function writeDatabase(sql: string, args: (string | number)[]) {
-    const client = createClient({ url: "file:./data/e2e.db" });
-    try {
-      await client.execute("PRAGMA busy_timeout = 10000");
-      return (await client.execute({ sql, args })).rowsAffected;
-    } finally {
-      client.close();
-    }
-  }
-
-  /**
-   * The name, the state badge and (when Available) the play link are shown in full,
-   * inside the Boss node, and none of them intersect.
-   */
-  async function expectBossNodeLaidOut(graph: Locator, state: "Locked" | "Available") {
-    const boss = graph.getByTestId("boss-node");
-    await expect(boss.locator(".boss-node-name")).toHaveText(`Boss Quest: ${LONG_NAME}`);
-    await expect(boss.locator("[data-state]")).toHaveText(state);
-    await expect(boss.getByRole("link", { name: "Play the Boss Quest" })).toHaveCount(
-      state === "Available" ? 1 : 0,
+test("Tab reaches every node, the Boss Quest last; Enter selects a Skill", async ({ page }) => {
+  const { url } = await startPython(page);
+  await openMap(page, url);
+  const count = await page.locator('[data-testid^="skill-node-"]').count();
+  await page.locator('[data-testid^="skill-node-"] button').first().focus();
+  const seen: string[] = [];
+  const focusedId = () =>
+    page.evaluate(
+      () => document.activeElement?.closest("[data-testid]")?.getAttribute("data-testid") ?? "",
     );
-
-    const problems = await boss.evaluate((node) => {
-      const outer = node.getBoundingClientRect();
-      const parts = [...node.querySelectorAll<HTMLElement>(".boss-node-name, [data-state], a")];
-      const boxes = parts.map((el) => {
-        // The drawn text counts too, so lines spilling out of a squeezed box are seen.
-        const range = document.createRange();
-        range.selectNodeContents(el);
-        const rects = [el.getBoundingClientRect(), range.getBoundingClientRect()];
-        return {
-          part: el.textContent,
-          cut: el.scrollHeight > el.clientHeight + 1 && el.clientHeight > 0,
-          left: Math.min(...rects.map((r) => r.left)),
-          top: Math.min(...rects.map((r) => r.top)),
-          right: Math.max(...rects.map((r) => r.right)),
-          bottom: Math.max(...rects.map((r) => r.bottom)),
-        };
-      });
-      const slack = 0.5;
-      const found: string[] = [];
-      boxes.forEach((a, i) => {
-        if (a.cut) found.push(`${a.part} is cut off`);
-        if (
-          a.left < outer.left - slack ||
-          a.top < outer.top - slack ||
-          a.right > outer.right + slack ||
-          a.bottom > outer.bottom + slack
-        ) {
-          found.push(`${a.part} is outside the node`);
-        }
-        for (const b of boxes.slice(i + 1)) {
-          if (
-            a.left < b.right - slack &&
-            b.left < a.right - slack &&
-            a.top < b.bottom - slack &&
-            b.top < a.bottom - slack
-          ) {
-            found.push(`${a.part} overlaps ${b.part}`);
-          }
-        }
-      });
-      return found;
-    });
-    expect(problems).toEqual([]);
+  for (let i = 0; i < count; i++) {
+    seen.push(await focusedId());
+    await page.keyboard.press("Tab");
   }
+  expect(new Set(seen).size).toBe(count);
+  expect(await focusedId()).toBe("boss-node");
 
-  for (const state of ["Locked", "Available"] as const) {
-    test(`when ${state}, on a desktop and a phone`, async ({ page }) => {
-      await page.setViewportSize({ width: 1440, height: 900 });
-      await page.goto("/");
-      await startStarterTree(page, "Python Basics");
-      const adventureId = new URL(page.url()).pathname.split("/").pop()!;
-      expect(
-        await writeDatabase("UPDATE boss_quest SET name = ? WHERE adventure_id = ?", [
-          LONG_NAME,
-          adventureId,
-        ]),
-      ).toBe(1);
-      if (state === "Available") {
-        // Every Skill Completed unlocks the Boss Quest.
-        expect(
-          await writeDatabase(
-            `INSERT INTO completion (id, skill_id, kind, completed_at)
-             SELECT lower(hex(randomblob(16))), id, 'self_reported', ?
-             FROM skill WHERE adventure_id = ?`,
-            [Date.now(), adventureId],
-          ),
-        ).toBe(pythonBasics.outline.skills.length);
-      }
+  // A focused node is in view and not under a control.
+  const view = await settledMap(page);
+  const focused = view.nodes.find((n) => n.testId === "boss-node")!;
+  expect(problemsFitted({ ...view, nodes: [focused] })).toEqual({ outside: [], underControls: [] });
 
-      const graph = page.getByTestId("skill-graph");
-      const boss = graph.getByTestId("boss-node");
-      const openGraph = async () => {
-        await page.reload();
-        await page.getByRole("button", { name: "Graph view" }).click();
-        await expect(graph.locator(SKILL_NODES)).toHaveCount(pythonBasics.outline.skills.length);
-      };
-      /** The default view; an Available Boss Quest is the next step, so it is on screen. */
-      const checkDefaultView = async () => {
-        await openGraph();
-        if (state === "Available") {
-          await expect.poll(() => insideGraph(graph, boss)).toBe(true);
-          await boss.getByRole("link", { name: "Play the Boss Quest" }).click({ trial: true });
-        }
-        await expectBossNodeLaidOut(graph, state);
-      };
-
-      await checkDefaultView();
-
-      await page.getByRole("button", { name: "Show whole tree" }).click();
-      await expect.poll(() => wholeTreeShownWithoutOverlap(graph)).toBe(true);
-      await expectBossNodeLaidOut(graph, state);
-
-      await page.getByRole("button", { name: "Full screen" }).click();
-      await page.getByRole("button", { name: "Show whole tree" }).click();
-      await expect.poll(() => wholeTreeShownWithoutOverlap(graph)).toBe(true);
-      await expectBossNodeLaidOut(graph, state);
-
-      await page.setViewportSize({ width: 375, height: 800 });
-      await checkDefaultView();
-    });
-  }
+  await page.locator(".skill-node-recommended button").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("inspector")).toBeVisible();
+  await expect(page).toHaveURL(/\?skill=/);
+  expect(new URL(page.url()).pathname).toBe(new URL(url).pathname);
 });
 
-test.describe("compact graph controls on a phone", () => {
-  test.use({ viewport: { width: 375, height: 800 } });
-
-  test("the legend and controls are short, named and tappable, and the first Skill is close", async ({
-    page,
-  }) => {
-    await startTree(page);
-    await page.getByRole("button", { name: "Graph view" }).click();
-    const graph = page.getByTestId("skill-graph");
-    const first = nodeNamed(graph, FIRST.name);
-    await expect(first).toBeVisible();
-    await expect.poll(() => insideGraph(graph, first)).toBe(true);
-
-    const legend = (await page.getByRole("list", { name: "Legend" }).boundingBox())!;
-    expect(legend.height).toBeLessThanOrEqual(60);
-    const controls = (await page.locator(".graph-controls").boundingBox())!;
-    expect(controls.height).toBeLessThanOrEqual(44);
-
-    // The first Skill starts close under the controls.
-    const gap = async () => (await first.boundingBox())!.y - (controls.y + controls.height);
-    await expect.poll(gap).toBeGreaterThanOrEqual(0);
-    await expect.poll(gap).toBeLessThanOrEqual(48);
-
-    // Every control keeps its name and a touch target of at least 24×24 px.
-    const names = ["Zoom in", "Zoom out", "Show whole tree", "Back to next step", "Full screen"];
-    for (const name of names) {
-      const control = page.getByRole("button", { name });
-      await expect(control).toBeVisible();
-      const box = (await control.boundingBox())!;
-      expect(box.width, name).toBeGreaterThanOrEqual(24);
-      expect(box.height, name).toBeGreaterThanOrEqual(24);
-    }
-
-    // Keyboard operable.
-    const width = async () => (await first.boundingBox())!.width;
-    const before = await width();
-    await page.getByRole("button", { name: "Zoom in" }).focus();
-    await page.keyboard.press("Enter");
-    await expect.poll(width).toBeGreaterThan(before);
-  });
+test("keyboard focus on a deep Skill pans to it with its Prerequisites, ring clear of the controls", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const { url } = await start(page, "Guitar Basics");
+  await openMap(page, url);
+  const name = "Strumming Patterns";
+  await page.locator('[data-testid^="skill-node-"] button').first().focus();
+  const focusedName = () =>
+    page.evaluate(
+      () => document.activeElement?.closest("[data-testid]")?.querySelector(".skill-node-name")?.textContent ?? "",
+    );
+  for (let i = 0; i < 40 && (await focusedName()).trim() !== name; i++) {
+    await page.keyboard.press("Tab");
+  }
+  expect((await focusedName()).trim()).toBe(name);
+  const prerequisites = await prerequisiteNames(page, name);
+  expect(prerequisites.length).toBeGreaterThan(0);
+  let view = await settledMap(page);
+  view = await settledMap(page);
+  const overlaps = (a: Rect, b: Rect) =>
+    a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+  const shown = view.nodes.filter((n) => [name, ...prerequisites].includes(n.name));
+  expect(shown).toHaveLength(prerequisites.length + 1);
+  expect(problemsFitted({ ...view, nodes: shown }).outside).toEqual([]);
+  // The focus ring is the node's box grown by 5 px (offset 3 px plus a 2 px outline).
+  const focused = view.nodes.find((n) => n.name === name)!;
+  const ring: Rect = {
+    left: focused.left - 5,
+    top: focused.top - 5,
+    right: focused.right + 5,
+    bottom: focused.bottom + 5,
+    width: focused.width + 10,
+    height: focused.height + 10,
+  };
+  expect(view.covers.length).toBeGreaterThan(0);
+  expect(view.covers.filter((c) => overlaps(ring, c))).toEqual([]);
 });
 
-/** Starts an Adventure and returns its id. */
-async function startNamed(page: Page, title: string) {
-  await page.goto("/");
-  await startStarterTree(page, title);
-  return new URL(page.url()).pathname.split("/").pop()!;
-}
+test("dragging from a node pans and does not open it", async ({ page }) => {
+  const { url } = await startPython(page);
+  await openMap(page, url);
+  const node = page.locator(".skill-node-recommended");
+  const before = (await node.boundingBox())!;
+  const x = before.x + before.width / 2;
+  const y = before.y + before.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 60, y + 20, { steps: 6 });
+  await page.mouse.up();
+  await expect(page).toHaveURL(url);
+  const after = (await node.boundingBox())!;
+  expect(Math.abs(after.x - before.x - 60)).toBeLessThanOrEqual(2);
+});
 
-/** Completes every Skill and the named Boss Quest parts, directly in the database. */
-async function completeAll(adventureId: string, bossParts: ("knowledge" | "capstone")[]) {
+test("the controls are a 32 px group named Map controls, with no shadow", async ({ page }) => {
+  const { url } = await startPython(page);
+  await openMap(page, url);
+  const group = page.getByRole("group", { name: "Map controls" });
+  await expect(group).toBeVisible();
+  await expect(group).toHaveCSS("box-shadow", "none");
+  for (const name of ["Zoom out", "Zoom in", "Keyboard shortcuts"]) {
+    const box = (await group.getByRole("button", { name }).boundingBox())!;
+    expect(box.width).toBeGreaterThanOrEqual(32);
+    expect(box.height).toBeGreaterThanOrEqual(32);
+  }
+  await expect(group.getByRole("button", { name: "Fit" })).toBeVisible();
+  await expect(group.getByRole("button", { name: "Next" })).toBeVisible();
+});
+
+test("zoom stays within its limits and the percentage resets to 100%", async ({ page }) => {
+  const { url } = await startPython(page);
+  await openMap(page, url);
+  const group = page.getByRole("group", { name: "Map controls" });
+  for (let i = 0; i < 20; i++) await group.getByRole("button", { name: "Zoom in" }).click();
+  expect((await settledMap(page)).zoom).toBeLessThanOrEqual(2.001);
+  for (let i = 0; i < 40; i++) await group.getByRole("button", { name: "Zoom out" }).click();
+  expect((await settledMap(page)).zoom).toBeGreaterThanOrEqual(0.0999);
+  await group.getByRole("button", { name: /%$/ }).click();
+  expect((await settledMap(page)).zoom).toBeCloseTo(1, 2);
+});
+
+test("f fits, n goes to the next Skill, + and - zoom", async ({ page }) => {
+  const { url } = await startPython(page);
+  await openMap(page, url);
+  await page.keyboard.press("+");
+  const zoomedIn = await settledMap(page);
+  await page.keyboard.press("-");
+  const back = await settledMap(page);
+  expect(zoomedIn.zoom).toBeGreaterThan(back.zoom);
+
+  await page.keyboard.press("f");
+  expect(problemsFitted(await settledMap(page))).toEqual({ outside: [], underControls: [] });
+
+  await page.keyboard.press("n");
+  const next = await settledMap(page);
+  expect(problemsAfterNext(next)).toEqual([]);
+});
+
+test("? lists every shortcut above the controls, and Esc closes it", async ({ page }) => {
+  const { url } = await startPython(page);
+  await openMap(page, url);
+  await page.keyboard.press("?");
+  const help = page.getByRole("dialog", { name: "Keyboard shortcuts" });
+  await expect(help).toBeVisible();
+  for (const key of ["f", "n", "+", "-", "?", "Esc"]) {
+    await expect(help.locator("kbd").filter({ hasText: key }).first()).toBeVisible();
+  }
+  const helpBox = (await help.boundingBox())!;
+  const controls = (await page.getByRole("group", { name: "Map controls" }).boundingBox())!;
+  expect(helpBox.y + helpBox.height).toBeLessThanOrEqual(controls.y);
+  await page.keyboard.press("Escape");
+  await expect(help).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Keyboard shortcuts" })).toBeFocused();
+});
+
+test("the key lists three states and covers no node on opening", async ({ page }) => {
+  const { url } = await startPython(page);
+  await openMap(page, url);
+  const key = page.getByRole("list", { name: "Key" });
+  await expect(key.getByRole("listitem")).toHaveText(["Available", "Locked", "Completed"]);
+  expect(problemsFitted(await settledMap(page)).underControls).toEqual([]);
+});
+
+test("Prerequisite lines are named with Skill names", async ({ page }) => {
+  const { url } = await start(page, "Python Basics");
+  await openMap(page, url);
+  const graph = page.getByTestId("skill-graph");
+  await expect(
+    graph.getByRole("img", { name: "Running Python to Variables and Basic Types", exact: true }),
+  ).toBeAttached();
+  // Every element's accessible name, none with a generated id.
+  const labels = await graph
+    .locator("[aria-label]")
+    .evaluateAll((els) => els.map((el) => el.getAttribute("aria-label")!));
+  expect(labels.length).toBeGreaterThan(0);
+  expect(labels.filter((l) => /Edge from|[0-9a-f]{8}-[0-9a-f]{4}-/i.test(l))).toEqual([]);
+});
+
+test("a Locked Boss Quest node has a dashed border", async ({ page }) => {
+  const { url } = await startPython(page);
+  await openMap(page, url);
+  const boss = page.locator(".boss-node-locked");
+  await expect(boss).toHaveCount(1);
+  await expect(boss).toHaveCSS("border-top-style", "dashed");
+});
+
+test("a Conquered Adventure's map opens on the whole tree", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const { url, id } = await start(page, "Python Basics");
   const client = createClient({ url: "file:./data/e2e.db" });
   try {
     await client.execute("PRAGMA busy_timeout = 10000");
@@ -912,12 +282,12 @@ async function completeAll(adventureId: string, bossParts: ("knowledge" | "capst
           sql: `INSERT INTO completion (id, skill_id, kind, completed_at)
                 SELECT lower(hex(randomblob(16))), id, 'verified', ?
                 FROM skill WHERE adventure_id = ?`,
-          args: [Date.now(), adventureId],
+          args: [Date.now(), id],
         },
-        ...bossParts.map((part) => ({
+        ...(["knowledge", "capstone"] as const).map((part) => ({
           sql: `INSERT INTO boss_part_completion (id, adventure_id, part, completed_at)
                 VALUES (lower(hex(randomblob(16))), ?, ?, ?)`,
-          args: [adventureId, part, Date.now()],
+          args: [id, part, Date.now()],
         })),
       ],
       "write",
@@ -925,140 +295,79 @@ async function completeAll(adventureId: string, bossParts: ("knowledge" | "capst
   } finally {
     client.close();
   }
-}
-
-/**
- * The named cards (all of them by default) that are cut at an edge of the canvas or the
- * window, and those under the graph controls.
- */
-function cardProblems(graph: Locator, names?: string[]) {
-  return graph.evaluate((canvas, names) => {
-    const c = canvas.getBoundingClientRect();
-    const k = canvas.querySelector(".graph-controls")!.getBoundingClientRect();
-    const cards = [
-      ...canvas.querySelectorAll('[data-testid^="skill-node-"], [data-testid="boss-node"]'),
-    ]
-      .map((el) => ({
-        name: el.querySelector(".skill-node-name")!.textContent!.trim(),
-        r: el.getBoundingClientRect(),
-      }))
-      .filter((card) => !names || names.includes(card.name));
-    return {
-      count: cards.length,
-      cut: cards
-        .filter(
-          ({ r }) =>
-            r.left < Math.max(c.left, 0) - 0.5 ||
-            r.top < Math.max(c.top, 0) - 0.5 ||
-            r.right > Math.min(c.right, window.innerWidth) + 0.5 ||
-            r.bottom > Math.min(c.bottom, window.innerHeight) + 0.5,
-        )
-        .map((card) => card.name),
-      cutAtTop: cards.filter(({ r }) => r.top < c.top - 0.5).map((card) => card.name),
-      covered: cards
-        .filter(
-          ({ r }) => r.left < k.right && k.left < r.right && r.top < k.bottom && k.top < r.bottom,
-        )
-        .map((card) => card.name),
-    };
-  }, names);
-}
-
-test("a Conquered Adventure's graph opens on the whole tree, or on a phone its first level", async ({
-  page,
-}) => {
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await completeAll(await startNamed(page, "Python Basics"), ["knowledge", "capstone"]);
-  const url = page.url();
-  const graph = page.getByTestId("skill-graph");
-  const open = async () => {
-    await page.goto(url);
-    await page.getByRole("button", { name: "Graph view" }).click();
-    await expect(graph).toBeVisible();
-    await expect(graph).not.toHaveClass(/skill-graph-pending/);
-  };
-
-  // In the List and Graph views the Boss Quest card reads as Conquered.
-  const expectConqueredBoss = async (boss: ReturnType<typeof page.locator>) => {
-    await expect(boss.locator("[data-state]")).toHaveText("Conquered");
-    await expect(boss.getByText("Available")).toHaveCount(0);
-    await expect(boss.getByRole("link", { name: "Play the Boss Quest" })).toHaveCount(0);
-    await expect(boss.getByRole("link", { name: "View the Boss Quest" })).toHaveAttribute(
-      "href",
-      /\/boss$/,
-    );
-  };
-  await page.goto(url);
-  await expectConqueredBoss(page.getByRole("region", { name: "Boss Quest" }));
-
-  await open();
-  await expectConqueredBoss(graph.getByTestId("boss-node"));
-  await expect
-    .poll(() => cardProblems(graph))
-    .toMatchObject({ count: pythonBasics.outline.skills.length + 1, cut: [], covered: [] });
-  await expect(page.getByRole("button", { name: "Show whole tree" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Back to next step" })).toHaveCount(0);
-
-  await page.setViewportSize({ width: 375, height: 800 });
-  await open();
-  await expect
-    .poll(() => cardProblems(graph))
-    .toMatchObject({ cutAtTop: [], covered: [] });
-  expect((await cardProblems(graph, ["Running Python"])).cut).toEqual([]);
-  expect(await smallestNameSize(graph)).toBeGreaterThanOrEqual(14);
+  await openMap(page, url);
+  const view = await settledMap(page);
+  expect(view.nodes).toHaveLength(pythonBasics.outline.skills.length + 1);
+  expect(problemsFitted(view)).toEqual({ outside: [], underControls: [] });
+  expect(view.nodes.find((n) => n.testId === "boss-node")!.text).toContain("Conquered");
+  expect(view.nodes.filter((n) => n.recommended)).toEqual([]);
 });
 
-test("keyboard selection keeps a Skill and its Prerequisites in view", async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await startNamed(page, "Guitar Basics");
-  await page.getByRole("button", { name: "Graph view" }).click();
-  const graph = page.getByTestId("skill-graph");
-  await expect(graph).not.toHaveClass(/skill-graph-pending/);
-  const { skills } = guitarBasics.outline;
-  const chosen = skills.find((s) => s.name === "Strumming Patterns")!;
-  const names = [chosen.id, ...chosen.prerequisites].map(
-    (id) => skills.find((s) => s.id === id)!.name,
-  );
+test.describe("the phone page with a six-digit total XP", () => {
+  test.use({ viewport: { width: 375, height: 800 } });
 
-  await page.keyboard.press("Tab");
-  await graph.getByRole("button", { name: /^Strumming Patterns, Locked/ }).focus();
-  const shown = { count: names.length, cut: [], covered: [] };
-  await expect.poll(() => cardProblems(graph, names)).toMatchObject(shown);
-  await page.keyboard.press("Enter");
-  await expect(page.getByTestId("locked-prerequisites")).toBeVisible();
-  await expect.poll(() => cardProblems(graph, names)).toMatchObject(shown);
-  expect(await smallestNameSize(graph)).toBeGreaterThanOrEqual(14);
-});
+  test("the Menu holds the figures and nothing scrolls sideways", async ({ page }) => {
+    test.setTimeout(90_000);
+    // The XP comes from a filler Adventure, so the map under test keeps its own Skills.
+    const filler = await start(page, "Sample: Git Basics");
+    const remove = await raiseTotalXp(filler.id, 500);
+    try {
+      const { url } = await start(page, "Python Basics");
+      await openMap(page, url);
+      const sideways = () =>
+        page.evaluate(
+          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        );
+      expect(await sideways()).toBeLessThanOrEqual(0);
+      const box = async (l: Locator) => (await l.boundingBox())!;
+      // The phone's shell top bar (the Menu row) stays one row, no taller than 56 px.
+      const expectBarsOneRow = async () => {
+        // The bar streams in after the page: wait for it, not the skeleton.
+        await expect(page.locator(".shell-skeleton")).toHaveCount(0);
+        expect((await box(page.locator(".shell-topbar:not(.shell-skeleton)"))).height).toBeLessThanOrEqual(56);
+        const ring = await box(page.getByTestId("topbar-level"));
+        expect(ring.x + ring.width).toBeLessThanOrEqual(375);
+      };
+      await expectBarsOneRow();
+      await page.getByRole("button", { name: "Menu" }).click();
+      const menu = page.getByRole("dialog", { name: "Menu" });
+      await expect(menu).toBeVisible();
+      const total = Number.parseInt(
+        ((await page.getByTestId("header-xp").textContent()) ?? "").replace(/\D/g, ""),
+        10,
+      );
+      expect(total).toBeGreaterThanOrEqual(100_000);
+      expect(await sideways()).toBeLessThanOrEqual(0);
+      const overflow = await menu.evaluate((el) => el.scrollWidth - el.clientWidth);
+      expect(overflow).toBeLessThanOrEqual(0);
+      // The figures are not cut: each is on one line inside the Menu.
+      const edge = await box(menu);
+      for (const id of ["header-level", "header-xp", "header-xp-progress"]) {
+        const part = await box(page.getByTestId(id));
+        expect(part.height, id).toBeLessThanOrEqual(26);
+        expect(part.x + part.width, id).toBeLessThanOrEqual(edge.x + edge.width);
+      }
+      await page.keyboard.press("Escape");
+      await expect(menu).toHaveCount(0);
 
-test("Prerequisite lines are named with Skill names", async ({ page }) => {
-  await startNamed(page, "Python Basics");
-  await page.getByRole("button", { name: "Graph view" }).click();
-  const graph = page.getByTestId("skill-graph");
-  await expect(
-    graph.getByRole("img", { name: "Running Python to Variables and Basic Types", exact: true }),
-  ).toBeAttached();
-  // Every element's accessible name, none with a generated id.
-  const labels = await graph
-    .locator("[aria-label]")
-    .evaluateAll((els) => els.map((el) => el.getAttribute("aria-label")!));
-  expect(labels.filter((l) => /Edge from|[0-9a-f]{8}-[0-9a-f]{4}-/i.test(l))).toEqual([]);
-});
-
-test("the Skill Tree page links back, and shows an Available Boss Quest first", async ({
-  page,
-}) => {
-  const id = await startNamed(page, "Python Basics");
-  const main = page.getByRole("main");
-  await expect(main.getByText("Starting Difficulty: Beginner")).toBeVisible();
-
-  await completeAll(id, []);
-  await page.reload();
-  await expect(main.getByRole("heading", { level: 2 }).first()).toHaveText("Boss Quest");
-  await expect(main.getByRole("heading", { level: 2 })).toHaveText([/boss quest/i, /completed/i]);
-
-  await main.getByRole("link", { name: "Your Adventures", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Your Adventures" })).toBeVisible();
-  expect(new URL(page.url()).pathname).toBe("/");
+      // Wider figures than this database holds.
+      await page.getByTestId("header-xp-progress").evaluate((el) => {
+        el.textContent = "99950 / 100000 XP";
+      });
+      await page.getByTestId("header-xp").evaluate((el) => {
+        el.textContent = "999950 XP";
+      });
+      await expectBarsOneRow();
+      await page.getByRole("button", { name: "Menu" }).click();
+      await expect(menu).toBeVisible();
+      const wide = await box(menu);
+      for (const id of ["header-level", "header-xp", "header-xp-progress"]) {
+        const part = await box(page.getByTestId(id));
+        expect(part.height, id).toBeLessThanOrEqual(26);
+        expect(part.x + part.width, id).toBeLessThanOrEqual(wide.x + wide.width);
+      }
+    } finally {
+      await remove();
+    }
+  });
 });

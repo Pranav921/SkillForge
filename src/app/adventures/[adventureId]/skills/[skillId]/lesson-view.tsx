@@ -1,7 +1,7 @@
 import type { ComponentPropsWithoutRef } from "react";
-import { BookOpenText, Target } from "lucide-react";
 import Markdown from "react-markdown";
 import type { SkillLesson } from "@/server/use-cases/knowledge-quest";
+import { InlineCode } from "@/app/inline-code";
 
 /** Only web links are ever made clickable. */
 function isWebUrl(url: string): boolean {
@@ -77,13 +77,12 @@ export function LessonView({ lesson }: { lesson: SkillLesson }) {
   return (
     <>
       <div className="objectives-card" data-testid="learning-objectives">
-        <h3>
-          <Target aria-hidden="true" size={20} />
-          Learning objectives
-        </h3>
+        <h3>Learning objectives</h3>
         <ul>
           {lesson.learningObjectives.map((o) => (
-            <li key={o}>{o}</li>
+            <li key={o}>
+              <InlineCode text={o} />
+            </li>
           ))}
         </ul>
       </div>
@@ -91,11 +90,8 @@ export function LessonView({ lesson }: { lesson: SkillLesson }) {
         <LessonMarkdown body={lesson.body} />
       </div>
       {(lesson.searchPhrases.length > 0 || links.length > 0) && (
-        <div className="card further-study" data-testid="further-study">
-          <h3>
-            <BookOpenText aria-hidden="true" size={20} />
-            Further study
-          </h3>
+        <div className="further-study" data-testid="further-study">
+          <h3>Further study</h3>
           {lesson.searchPhrases.length > 0 && (
             <div>
               <h4>Search phrases</h4>

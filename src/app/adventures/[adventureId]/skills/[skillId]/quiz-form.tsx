@@ -10,7 +10,8 @@ import {
   type FormEvent,
   type ReactNode,
 } from "react";
-import { ProgressionDetails } from "@/app/progression-summary";
+import { Message } from "@/app/message";
+import { ProgressionDetails, type AdventureProgress } from "@/app/progression-summary";
 import {
   BossPartRemaining,
   ResultHeading,
@@ -18,6 +19,7 @@ import {
   type NextTarget,
 } from "@/app/quest-summary";
 import { clearDraft, loadDraft, saveDraft } from "@/app/drafts";
+import { InlineCode } from "@/app/inline-code";
 import { passingCount, type QuizPresentation } from "@/domain/quiz";
 import type {
   CompletedResults,
@@ -63,9 +65,12 @@ export function QuizForm({
   initial,
   xp,
   boss,
+  adventureProgress,
 }: {
   skillId: string;
   adventureId: string;
+  /** The Adventure's done/total Skills once this Skill counts as Completed. */
+  adventureProgress?: AdventureProgress;
   /** Where Continue goes when no Skill was newly unlocked. */
   next: NextTarget | null;
   /** The Completed Skill's summary, shown on a fresh visit (not after a pass). */
@@ -83,7 +88,7 @@ export function QuizForm({
   /** The submitted answers behind `result`: question id to option id. */
   const [chosen, setChosen] = useState<Record<string, string>>({});
   const [attemptNumber, setAttemptNumber] = useState(1);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ title: string; text: string } | null>(null);
   /** Set by a submit with unanswered questions; shown on the first of them. */
   const [unanswered, setUnanswered] = useState<{ firstId: string; count: number } | null>(null);
   const unansweredId = `unanswered-${skillId}`;
@@ -164,11 +169,14 @@ export function QuizForm({
           setChosen(Object.fromEntries(answers.map((a) => [a.questionId, a.optionId])));
           setResult(res.value);
         } else {
-          setError(res.error.message);
+          setError({ title: "Your answers weren't submitted", text: res.error.message });
         }
       } catch {
         // The request failed or threw: nothing was saved, so the draft stays.
-        setError("The Attempt could not be submitted. Your answers are kept; try again.");
+        setError({
+          title: "The Attempt could not be submitted",
+          text: "Your answers are kept, so try again.",
+        });
       }
     });
   }
@@ -187,7 +195,7 @@ export function QuizForm({
         });
         setAttemptNumber((n) => n + 1);
       } else {
-        setError(res.error.message);
+        setError({ title: "A new Attempt could not start", text: res.error.message });
       }
     });
   }
@@ -201,6 +209,7 @@ export function QuizForm({
         adventureId={adventureId}
         next={next}
         boss={boss}
+        adventureProgress={adventureProgress}
         retry={
           <div className="summary-actions">
             <button
@@ -209,7 +218,7 @@ export function QuizForm({
               disabled={pending}
               className="btn btn-primary"
             >
-              Start a new Attempt
+              Try again
             </button>
             <Link href={`/adventures/${adventureId}`} className="btn btn-secondary">
               View Skill Tree
@@ -256,14 +265,18 @@ export function QuizForm({
       </ul>
       <ol className="question-list">
         {shown.presentation.questions.map((q) => (
-          <li key={q.id} className="card question-card">
+          <li key={q.id} className="question-card">
             <fieldset aria-describedby={unanswered?.firstId === q.id ? unansweredId : undefined}>
-              <legend>{q.text}</legend>
+              <legend>
+                <InlineCode text={q.text} />
+              </legend>
               <div className="options">
                 {q.options.map((o) => (
                   <label key={o.id} className="option">
                     <input type="radio" name={q.id} value={o.id} required />
-                    <span>{o.text}</span>
+                    <span>
+                      <InlineCode text={o.text} />
+                    </span>
                   </label>
                 ))}
               </div>
@@ -279,13 +292,13 @@ export function QuizForm({
         ))}
       </ol>
       {error && (
-        <p role="alert" className="notice-error">
-          {error}
-        </p>
+        <Message tone="error" title={error.title}>
+          {error.text}
+        </Message>
       )}
       <div>
         <button type="submit" disabled={pending} className="btn btn-primary">
-          Submit Attempt
+          Submit answers
         </button>
       </div>
     </form>
@@ -295,7 +308,7 @@ export function QuizForm({
 /** Read-only results of a Completed Skill: no form, no way to submit. */
 function CompletedReview({ results }: { results: CompletedResults }) {
   return (
-    <section aria-labelledby="results-heading" className="card flex flex-col gap-3">
+    <section aria-labelledby="results-heading" className="flex flex-col gap-3">
       <h3 id="results-heading" className="text-lg font-semibold">
         Review your answers
       </h3>
@@ -320,7 +333,7 @@ function AnswerReview({ questions }: { questions: ReviewedQuestion[] }) {
         <li key={q.id}>
           <details className="review-item">
             <summary>
-              {q.text}
+              <InlineCode text={q.text} />
               {q.options.some((o) => o.chosen && o.correct) ? (
                 <span className="review-verdict mark-correct">
                   <Check aria-hidden="true" size={16} />
@@ -333,7 +346,9 @@ function AnswerReview({ questions }: { questions: ReviewedQuestion[] }) {
                 </span>
               )}
             </summary>
-            <p>Correct answer: {q.options.find((o) => o.correct)?.text}</p>
+            <p>
+              Correct answer: <InlineCode text={q.options.find((o) => o.correct)?.text ?? ""} />
+            </p>
             <ul className="review-options">
               {q.options.map((o) => (
                 <li
@@ -358,7 +373,9 @@ function AnswerReview({ questions }: { questions: ReviewedQuestion[] }) {
                       )}
                     </span>
                   )}
-                  <span>{`${o.text}: ${o.rationale}`}</span>
+                  <span>
+                    <InlineCode text={o.text} />: <InlineCode text={o.rationale} />
+                  </span>
                 </li>
               ))}
             </ul>
@@ -376,8 +393,10 @@ function Feedback({
   adventureId,
   next,
   boss,
+  adventureProgress,
   retry,
 }: {
+  adventureProgress?: AdventureProgress;
   result: SubmittedAttempt;
   presentation: QuizPresentation;
   chosen: Record<string, string>;
@@ -424,50 +443,48 @@ function Feedback({
     <section
       ref={section}
       aria-labelledby="feedback-heading"
-      className={`card result flex flex-col gap-3 ${feedback.passed ? "result-passed" : "result-failed"}`}
+      className={`result flex flex-col gap-3 ${feedback.passed ? "result-passed" : "result-failed"}`}
     >
-      <ResultHeading id="feedback-heading" failed={!feedback.passed}>
+      <ResultHeading
+        id="feedback-heading"
+        failed={!feedback.passed}
+        score={
+          feedback.passed
+            ? `${feedback.score.correct} of ${feedback.score.total}`
+            : `${feedback.score.correct} of ${feedback.score.total} correct`
+        }
+      >
         {feedback.passed ? "Quest passed" : "Quest not passed"}
       </ResultHeading>
-      <p className="result-score">
-        {feedback.passed
-          ? `Score: ${feedback.score.correct} of ${feedback.score.total}`
-          : `${feedback.score.correct} of ${feedback.score.total} correct. You need ${passingCount(feedback.score.total)} to pass.`}
-      </p>
       {feedback.passed ? (
         <>
           {boss && !conquered && (
-            <BossPartRemaining done="knowledge" bonusXp={boss.bonusXp} />
+            <BossPartRemaining done="knowledge" />
           )}
           {!boss && progression && (
-            <ProgressionDetails adventureId={adventureId} progression={progression} />
-          )}
-          {!conquered && (
-            <SummaryActions
+            <ProgressionDetails
               adventureId={adventureId}
+              progression={progression}
+              adventureProgress={adventureProgress}
               next={next}
-              describedBy="feedback-next"
-              newlyAvailable={boss ? undefined : progression?.newlyAvailableSkills}
             />
           )}
+          {!conquered && <SummaryActions adventureId={adventureId} next={next} />}
           <h4 className="font-semibold">Review your answers</h4>
           <AnswerReview questions={reviewed} />
         </>
       ) : (
         <>
-          <p>Review these questions and try again:</p>
-          <ol className="flex flex-col gap-2">
+          <ol className="missed-list">
             {feedback.wrong.map((w) => (
-              <li key={w.questionId} data-testid="wrong-question" className="wrong-question">
-                <div className="wrong-question-top">
-                  <p className="font-medium">{questions.get(w.questionId)?.text}</p>
-                  <p className="mark mark-incorrect">
-                    <X aria-hidden="true" size={16} />
-                    Incorrect
-                  </p>
-                </div>
-                <p>Your answer: {optionText(w.questionId, w.chosenOptionId)}</p>
-                <p>{w.rationale}</p>
+              <li key={w.questionId} data-testid="wrong-question">
+                <p className="missed-question">
+                  <InlineCode text={questions.get(w.questionId)?.text ?? ""} />
+                </p>
+                <p>
+                  Your answer: <InlineCode text={optionText(w.questionId, w.chosenOptionId) ?? ""} />
+                </p>
+                <p className="missed-rationale"><InlineCode text={w.rationale} /></p>
               </li>
             ))}
           </ol>

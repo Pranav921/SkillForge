@@ -46,40 +46,28 @@ export function nextTargetFor(input: {
 export function SummaryActions({
   adventureId,
   next,
-  describedBy,
-  newlyAvailable = [],
 }: {
   adventureId: string;
   next: NextTarget | null;
-  describedBy: string;
-  /** The Skills this result unlocked, listed above these actions. */
-  newlyAvailable?: { id: string }[];
 }) {
   const treeHref = `/adventures/${adventureId}`;
-  // Skills were unlocked, yet another one is recommended: say why.
-  const explainNext =
-    next !== null &&
-    newlyAvailable.length > 0 &&
-    !newlyAvailable.some((s) => next.href === `${treeHref}/skills/${s.id}`);
+  // One primary action that names the next step: the Recommended next Skill, the Boss
+  // Quest when that is next, or (with nothing next) back to the Skill Tree.
+  const primary = !next
+    ? "Continue"
+    : next.href === `${treeHref}/boss`
+      ? "Play the Boss Quest"
+      : `Continue: ${next.label}`;
   return (
     <div className="summary-actions">
-      <Link href={next?.href ?? treeHref} className="btn btn-primary" aria-describedby={describedBy}>
-        Continue
+      <Link href={next?.href ?? treeHref} className="btn btn-primary">
+        {primary}
         <ArrowRight aria-hidden="true" size={16} />
       </Link>
       {next && (
         <Link href={treeHref} className="btn btn-secondary">
           View Skill Tree
         </Link>
-      )}
-      <p id={describedBy} className="summary-next">
-        {next ? `Recommended next: ${next.label}` : "Back to the Skill Tree"}
-      </p>
-      {explainNext && (
-        <p className="summary-why">
-          SkillForge recommends the earliest Available Skill in the tree, so foundations come
-          first. You can also open the newly unlocked Skills from their links above.
-        </p>
       )}
     </div>
   );
@@ -89,17 +77,21 @@ export function SummaryActions({
 export function ResultHeading({
   id,
   failed = false,
+  score,
   children,
 }: {
   id?: string;
   failed?: boolean;
+  /** A quiz's score, said on the heading line ("5 of 5"). */
+  score?: string;
   children: ReactNode;
 }) {
   const Icon = failed ? CircleX : CircleCheck;
   return (
     <h3 id={id} tabIndex={id ? -1 : undefined} className="result-heading">
-      <Icon aria-hidden="true" size={28} />
+      <Icon aria-hidden="true" size={20} />
       {children}
+      {score && <span className="result-score">{score}</span>}
     </h3>
   );
 }
@@ -108,18 +100,13 @@ export function ResultHeading({
  * Said in place of an XP line when one Boss Quest part is done: the bonus needs
  * both parts.
  */
-export function BossPartRemaining({
-  done,
-  bonusXp,
-}: {
-  done: "knowledge" | "capstone";
-  bonusXp: number;
-}) {
+export function BossPartRemaining({ done }: { done: "knowledge" | "capstone" }) {
   const remaining = done === "knowledge" ? "capstone" : "knowledge";
+  const partName = { knowledge: "Knowledge part", capstone: "Practical part" };
   return (
     <p>
-      The {done} part is done. The {remaining} part remains: finish it to conquer the
-      Adventure and earn the {bonusXp} bonus XP.
+      The {partName[done]} is done. The {partName[remaining]} remains: finish it to conquer the
+      Adventure.
     </p>
   );
 }
@@ -156,12 +143,16 @@ export function CompletionSummary({
   heading?: string;
 }) {
   return (
-    <div data-testid={testId} className="card result result-passed summary">
+    <div data-testid={testId} className="result result-passed summary">
       <ResultHeading id={headingId}>{heading}</ResultHeading>
       <p className="summary-kind">
         <CompletionKindLabel kind={kind} />
       </p>
-      {xp !== undefined && <p className="xp-reward">XP earned: {xp}</p>}
+      {xp !== undefined && (
+        <p className="xp-reward">
+          <span className="mono-meta">+{xp} XP</span>
+        </p>
+      )}
       {note}
       {reflection && (
         <>
@@ -169,9 +160,7 @@ export function CompletionSummary({
           <p className="whitespace-pre-wrap">{reflection}</p>
         </>
       )}
-      {actions && (
-        <SummaryActions adventureId={adventureId} next={next} describedBy={`${testId}-next`} />
-      )}
+      {actions && <SummaryActions adventureId={adventureId} next={next} />}
     </div>
   );
 }

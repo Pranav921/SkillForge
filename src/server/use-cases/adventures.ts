@@ -15,7 +15,7 @@ isConquered,
   type ProgressionInput,
   type SkillState,
 } from "@/domain/progression";
-import { adventure, bossQuest, skill } from "../db/schema";
+import { adventure, attempt, bossQuest, lesson, skill } from "../db/schema";
 import type { StartingDifficulty } from "../starter-trees";
 import {
   loadProgressData,
@@ -34,6 +34,7 @@ import {
 export interface DashboardAdventure {
   id: string;
   name: string;
+  goal: string;
   completionPercentage: number;
   completedSkills: number;
   skillCount: number;
@@ -92,6 +93,7 @@ export async function getDashboard(
     adventures: rows.map((r, i) => ({
       id: r.id,
       name: r.name,
+      goal: r.goal,
       completionPercentage: completionPercentage(inputs[i]),
       completedSkills: completedSkillCount(inputs[i]),
       skillCount: inputs[i].skills.length,
@@ -132,6 +134,8 @@ export interface SkillView {
   prerequisites: string[];
   /** Set only when the Skill is Completed. */
   completionKind: CompletionKind | null;
+  /** True once the Learner has opened the Skill: an Attempt, or a written Lesson. */
+  opened: boolean;
 }
 
 export interface AdventureView {
@@ -193,10 +197,27 @@ export async function getAdventure(
       .from(bossQuest)
       .where(eq(bossQuest.adventureId, row.id));
     const data = (await loadProgressData(tx, [row.id])).get(row.id)!;
-    return { row, skillRows, boss, data };
+    // A Skill counts as opened once the Learner has had an Attempt at it, or, in a
+    // generated Adventure (whose Lessons are written on first open), once its Lesson exists.
+    const skillIds = skillRows.map((s) => s.id);
+    const lessonRows =
+      row.source === "generated" && skillIds.length
+        ? await tx
+            .select({ skillId: lesson.skillId })
+            .from(lesson)
+            .where(inArray(lesson.skillId, skillIds))
+        : [];
+    const attemptRows = skillIds.length
+      ? await tx
+          .selectDistinct({ skillId: attempt.skillId })
+          .from(attempt)
+          .where(inArray(attempt.skillId, skillIds))
+      : [];
+    const openedIds = new Set([...lessonRows, ...attemptRows].map((r) => r.skillId));
+    return { row, skillRows, boss, data, openedIds };
   });
   if (!loaded) return fail("not_found", "Adventure not found.");
-  const { row, skillRows, boss, data } = loaded;
+  const { row, skillRows, boss, data, openedIds } = loaded;
   const progression = toProgressionInput(data);
   const states = skillStates(progression);
   const prereqs = new Map(data.skills.map((s) => [s.id, s.prerequisites]));
@@ -223,6 +244,7 @@ export async function getAdventure(
       state: states[s.id],
       prerequisites: prereqs.get(s.id) ?? [],
       completionKind: data.completions.get(s.id) ?? null,
+      opened: openedIds.has(s.id),
     })),
     bossQuest: {
       name: boss?.name ?? "",

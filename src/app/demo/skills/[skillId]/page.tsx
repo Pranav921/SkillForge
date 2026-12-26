@@ -4,8 +4,10 @@ import { Suspense } from "react";
 import { connection } from "next/server";
 import { pageTitle } from "@/lib/app-info";
 import { LessonView, TaskText } from "../../../adventures/[adventureId]/skills/[skillId]/lesson-view";
-import { BackLink, QuestHeader } from "../../../quest-header";
-import { SkillStateLabel } from "../../../skill-state";
+import { TermTip } from "../../../term-tip";
+import { SkillTitle, SkillTopBar } from "../../../quest-header";
+import { InlineCode } from "../../../inline-code";
+import { ReadingSkeleton } from "../../../skeletons";
 import { exampleSkill } from "../../example";
 import { ReadOnlyNotice } from "../../read-only-notice";
 
@@ -21,8 +23,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default function DemoSkillPage({ params }: Props) {
   return (
-    <main className="quest-page flex flex-1 flex-col gap-6 p-8">
-      <Suspense fallback={<p>Loading this Skill…</p>}>
+    <main className="quest-page skill-page flex flex-1 flex-col gap-6 p-8">
+      <Suspense fallback={<ReadingSkeleton label="Loading this Skill" />}>
         <DemoSkill params={params} />
       </Suspense>
     </main>
@@ -37,13 +39,23 @@ async function DemoSkill({ params }: { params: Props["params"] }) {
   const questName = quest.type === "practical" ? "Practical Quest" : "Knowledge Quest";
   return (
     <>
-      <BackLink href="/demo" />
+      <SkillTopBar
+        backHref={`/demo?skill=${encodeURIComponent(skill.id)}`}
+        adventureName="Example Adventure"
+        skillName={skill.name}
+        state={skill.state}
+        tier={skill.tier}
+        xp={skill.xp}
+      />
       <ReadOnlyNotice />
-      <QuestHeader
+      <SkillTitle
         title={skill.name}
         description={skill.description}
-        badge={<SkillStateLabel state={skill.state} />}
-        facts={[questName, `Tier ${skill.tier}`, `${skill.xp} XP reward`]}
+        facts={
+          <>
+            {questName} · <TermTip term="Tier">Tier</TermTip> {skill.tier} · {skill.xp} XP
+          </>
+        }
       />
       <section aria-labelledby="lesson-heading" className="quest-section">
         <h2 id="lesson-heading">Lesson</h2>
@@ -52,18 +64,22 @@ async function DemoSkill({ params }: { params: Props["params"] }) {
       <section aria-labelledby="quest-heading" className="quest-section">
         <h2 id="quest-heading">{questName}</h2>
         {quest.type === "practical" ? (
-          <div className="card lesson-prose" data-testid="quest-task">
+          <div className="lesson-prose" data-testid="quest-task">
             <TaskText task={quest.task} />
           </div>
         ) : (
           // Text only: no inputs, and neither answers nor Rationales.
           <ol className="question-list">
             {quest.questions.map((q) => (
-              <li key={q.id} className="card question-card">
-                <p className="mb-3 font-semibold">{q.text}</p>
+              <li key={q.id} className="question-card">
+                <p className="mb-3 font-semibold">
+                  <InlineCode text={q.text} />
+                </p>
                 <ul className="list-disc pl-5">
                   {q.options.map((o) => (
-                    <li key={o.id}>{o.text}</li>
+                    <li key={o.id}>
+                      <InlineCode text={o.text} />
+                    </li>
                   ))}
                 </ul>
               </li>

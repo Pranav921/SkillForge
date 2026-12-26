@@ -1,6 +1,9 @@
 import type { Locator, Page } from "@playwright/test";
+import { plainText } from "./quiz-text";
+import { completeSkills } from "./complete-skills";
 import { deleteAdventure, deleteAdventures } from "./delete-adventures";
 import { expect, test } from "./fixtures";
+import { openSkill } from "./open-skill";
 import { startStarterTree } from "./start-starter-tree";
 import { sampleGitBasics } from "@/domain/content/sample-starter-tree";
 import { TERMS, type Term } from "@/lib/terms";
@@ -57,6 +60,40 @@ async function checkByKeyboard(page: Page, trigger: Locator, term: Term) {
   await expectClosed(page, trigger);
 }
 
+test("the sidebar's Level block explains Level and XP", async ({ page }) => {
+  await page.goto("/");
+  const sidebar = page.locator("aside");
+  for (const term of ["Level", "XP"] as const) {
+    // One explanation of the word in the block, not one per occurrence.
+    await expect(triggerFor(sidebar, term)).toHaveCount(1);
+    await checkByKeyboard(page, triggerFor(sidebar, term), term);
+  }
+  // Hovering alone opens nothing.
+  await triggerFor(sidebar, "Level").hover();
+  await expectClosed(page, triggerFor(sidebar, "Level"));
+});
+
+test.describe("explanations at 1440 px", () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+
+  test("an open explanation never covers the sidebar", async ({ page }) => {
+    await startTree(page);
+    await page.getByRole("button", { name: "List", exact: true }).click();
+    await page
+      .locator(".list-row")
+      .filter({ has: page.locator(".list-row-title", { hasText: FIRST_SKILL.name }) })
+      .first()
+      .click();
+    const trigger = triggerFor(page.getByTestId("inspector"), "Tier");
+    await trigger.focus();
+    await page.keyboard.press("Enter");
+    await expect(openText(page)).toHaveText(TERMS.Tier);
+    const panel = (await openText(page).boundingBox())!;
+    const sidebar = (await page.locator("aside").first().boundingBox())!;
+    expect(panel.x).toBeGreaterThanOrEqual(sidebar.x + sidebar.width);
+  });
+});
+
 test.describe("explanations at 375 px, with touch", () => {
   test.use({ viewport: { width: 375, height: 800 }, hasTouch: true });
 
@@ -73,15 +110,14 @@ test.describe("explanations at 375 px, with touch", () => {
     await expectClosed(page, trigger);
   }
 
-  test("the header and the Dashboard explain their words", async ({ page }) => {
+  test("the Dashboard explains its words", async ({ page }) => {
     await page.goto("/");
-    const header = page.locator("header");
     const main = page.getByRole("main");
-    await expect(page.getByRole("button", { name: `Start ${TREE_TITLE}` })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: new RegExp(`^Start (again )?${TREE_TITLE}`) }),
+    ).toBeVisible();
+    // The Goal form does not exist on the no-AI server, so its place is not checked here.
     const places: [Locator, Term][] = [
-      [header, "Level"],
-      [header, "XP"],
-      [main.getByRole("region", { name: "Build an Adventure from a Goal" }), "Starting Difficulty"],
       [main.getByRole("region", { name: "Starter Trees" }), "Starting Difficulty"],
     ];
     for (const [scope, term] of places) {
@@ -90,91 +126,93 @@ test.describe("explanations at 375 px, with touch", () => {
       await checkByTap(page, triggerFor(scope, term), term);
       await checkByKeyboard(page, triggerFor(scope, term), term);
     }
-    // Hovering alone opens nothing.
-    await triggerFor(header, "Level").hover();
-    await expectClosed(page, triggerFor(header, "Level"));
   });
 
-  test("the Skill page and the Skill Tree legend explain their words", async ({ page }) => {
+  test("the Skill page explains Tier in text, and the Skill Tree legend explains its words", async ({ page }) => {
     await startTree(page);
-    await page.getByRole("button", { name: "Graph view" }).click();
-    const legend = page.getByRole("list", { name: "Legend" });
-    for (const term of ["Tier", "Verified", "Self-reported"] as const) {
-      await checkByTap(page, triggerFor(legend, term), term);
-      await checkByKeyboard(page, triggerFor(legend, term), term);
-    }
-    await page.getByRole("button", { name: "List view" }).click();
-    await page.getByRole("link", { name: FIRST_SKILL.name }).click();
+    // Tier is explained in the inspector (the map's key has no terms).
+    await page.getByRole("button", { name: "List", exact: true }).click();
+    await page
+      .locator(".list-row")
+      .filter({
+        has: page.locator(".list-row-title", { hasText: FIRST_SKILL.name }),
+      })
+      .first()
+      .click();
+    const inspector = page.getByTestId("inspector");
+    await checkByTap(page, triggerFor(inspector, "Tier"), "Tier");
+    await checkByKeyboard(page, triggerFor(inspector, "Tier"), "Tier");
+    // The sheet's backdrop covers the List: close the sheet first.
+    await page.keyboard.press("Escape");
+    await expect(inspector).toHaveCount(0);
+    await openSkill(page, FIRST_SKILL.name);
     await expect(page.getByRole("heading", { name: "Lesson" })).toBeVisible();
-    const tier = triggerFor(page.getByRole("main"), "Tier");
-    await checkByTap(page, tier, "Tier");
-    await checkByKeyboard(page, tier, "Tier");
+    // The facts line stays short: Tier has one "?" button (by tap and by keyboard) and the
+    // definition is not spelled out inline.
+    const facts = page.locator(".skill-title .skill-facts");
+    await expect(triggerFor(facts, "Tier")).toHaveCount(1);
+    await checkByTap(page, triggerFor(facts, "Tier"), "Tier");
+    await checkByKeyboard(page, triggerFor(facts, "Tier"), "Tier");
+    await expect(facts).not.toContainText(TERMS.Tier);
   });
 });
 
-test("the first-visit welcome explains Adventure, Starter Tree and XP", async ({ page }) => {
-  await deleteAdventures();
-  await page.goto("/");
-  const welcome = page.getByRole("region", { name: "Welcome" });
-  // Each button follows its punctuation inside one no-wrap group. This server has
-  // no AI, so "Starter Tree" ends its sentence.
-  for (const [term, textBefore] of [
-    ["Adventure", "Adventure:"],
-    ["Starter Tree", "Starter Tree."],
-  ] as const) {
-    const group = welcome.locator("span.whitespace-nowrap", {
-      has: page.getByRole("button", { name: `What is ${term}?`, exact: true }),
-    });
-    await expect(group).toHaveCSS("white-space", "nowrap");
-    // All the group's text up to the button, so none sits between the two.
-    expect(
-      await triggerFor(group, term).evaluate((button) => {
-        const range = document.createRange();
-        range.setStart(button.closest("span.whitespace-nowrap")!, 0);
-        range.setEndBefore(button);
-        return range.toString();
-      }),
-    ).toBe(textBefore);
-  }
-  for (const term of ["Adventure", "Starter Tree", "XP"] as const) {
-    await checkByKeyboard(page, triggerFor(welcome, term), term);
-    await triggerFor(welcome, term).click();
-    await expectAttached(page, triggerFor(welcome, term), term);
-    await page.mouse.click(2, 600);
-    await expectClosed(page, triggerFor(welcome, term));
-  }
-});
-
-test("explains Boss Quest, and the List view's words, apart from the legend's states", async ({
+test("the first-visit steps explain their words in the line, with no help buttons", async ({
   page,
 }) => {
   await deleteAdventures();
   await page.goto("/");
   const welcome = page.getByRole("region", { name: "Welcome" });
-  await checkByKeyboard(page, triggerFor(welcome, "Boss Quest"), "Boss Quest");
-  // The Starting Difficulty explanation sits between the label and its colon.
+  await expect(welcome.getByRole("listitem")).toHaveCount(3);
+  await expect(welcome.getByRole("button")).toHaveCount(0);
+  // Adventure, Starter Tree, Skill Tree, Skill, Quest, XP and Boss Quest are each
+  // explained by the sentence they stand in.
+  await expect(welcome).toContainText("an Adventure: a Skill Tree of Skills to learn");
+  await expect(welcome).toContainText("Complete Quests to earn XP");
+  await expect(welcome).toContainText("beat the Boss Quest to conquer the Adventure");
+});
+
+test("explains Boss Quest, and the List's words, apart from the key's states", async ({
+  page,
+}) => {
+  await deleteAdventures();
+  await page.goto("/");
+  // The intro line has no colon: the term and its explanation button sit together.
+  // The Goal form's own explanation is checked with AI in e2e/ai/generate-adventure.spec.ts.
   await expect(
     page.getByRole("region", { name: "Starter Trees" }).locator("span.whitespace-nowrap", {
       has: page.getByRole("button", { name: "What is Starting Difficulty?" }),
     }),
-  ).toHaveText("Starting Difficulty:");
+  ).toHaveText("Starting Difficulty");
 
   await startTree(page);
   const treeUrl = page.url();
-  const explanations = page.getByRole("list", { name: "Explanations" });
-  for (const term of ["Tier", "Verified", "Self-reported"] as const) {
-    await checkByKeyboard(page, triggerFor(explanations, term), term);
+  await page.getByRole("button", { name: "List", exact: true }).click();
+  // Tier is explained in the inspector; Verified and Self-reported on a Completed Skill's
+  // inspector (the List no longer has an Explanations list).
+  await expect(page.getByRole("list", { name: "Explanations" })).toHaveCount(0);
+  const adventureId = new URL(treeUrl).pathname.split("/").pop()!;
+  await completeSkills(adventureId, [
+    [0, "verified"],
+    [1, "self_reported"],
+  ]);
+  await page.reload();
+  await page.getByRole("button", { name: "List", exact: true }).click();
+  const inspector = page.getByTestId("inspector");
+  const completed = page.locator(".list-row-completed");
+  await expect(completed).toHaveCount(2);
+  const seen = new Set<string>();
+  for (const i of [0, 1]) {
+    await completed.nth(i).click();
+    await checkByKeyboard(page, triggerFor(inspector, "Tier"), "Tier");
+    const term = (await triggerFor(inspector, "Verified").count()) > 0 ? "Verified" : "Self-reported";
+    seen.add(term);
+    await checkByKeyboard(page, triggerFor(inspector, term), term);
   }
-  await page.getByRole("button", { name: "Graph view" }).click();
-  const legend = page.getByRole("list", { name: "Legend" });
-  await expect(triggerFor(legend, "Tier")).toBeVisible();
-  await expect(legend.locator("button.badge")).toHaveCount(0);
-  await expect(legend.locator("li.graph-legend-terms")).toHaveCSS("border-left-style", "solid");
-  // On a phone the legend wraps, so it has no divider that could start a line.
-  const viewport = page.viewportSize()!;
-  await page.setViewportSize({ width: 375, height: 812 });
-  await expect(legend.locator("li.graph-legend-terms")).toHaveCSS("border-left-style", "none");
-  await page.setViewportSize(viewport);
+  expect([...seen].sort()).toEqual(["Self-reported", "Verified"]);
+  // The map's key lists the three states only: no term buttons.
+  await page.getByRole("button", { name: "Map", exact: true }).click();
+  await expect(page.getByRole("list", { name: "Key" }).locator("button")).toHaveCount(0);
 
   await page.goto(`${treeUrl}/boss`);
   await checkByKeyboard(page, triggerFor(page.getByRole("main"), "Boss Quest"), "Boss Quest");
@@ -204,24 +242,27 @@ test.describe("in a time zone that is not UTC", () => {
     });
     await startTree(page);
     const adventureId = new URL(page.url()).pathname.split("/").pop()!;
-    await page.getByRole("link", { name: FIRST_SKILL.name }).click();
+    await openSkill(page, FIRST_SKILL.name);
     const { quest } = sampleGitBasics.skills[FIRST_SKILL.id];
     if (quest.type !== "knowledge") throw new Error("Expected a Knowledge Quest.");
     for (const q of quest.questions) {
       await page
-        .getByRole("group", { name: q.text, exact: true })
-        .getByRole("radio", { name: q.options.find((o) => !o.correct)!.text, exact: true })
+        .getByRole("group", { name: plainText(q.text), exact: true })
+        .getByRole("radio", { name: plainText(q.options.find((o) => !o.correct)!.text), exact: true })
         .check();
     }
-    await page.getByRole("button", { name: "Submit Attempt" }).click();
+    await page.getByRole("button", { name: "Submit answers" }).click();
     await expect(page.getByRole("heading", { name: "Quest not passed" })).toBeVisible();
     // A reload renders the history on the server, then hydrates it.
     await page.reload();
     await expectLocal(page.getByTestId("attempt-history").locator("time").first());
 
     await page.goto("/");
-    const card = page.locator("li.card").filter({ has: page.locator(`#next-${adventureId}`) });
-    await expectLocal(card.getByTestId("last-played").locator("time"));
+    const row = page
+      .getByRole("region", { name: "Your Adventures" })
+      .locator("li")
+      .filter({ has: page.locator(`a[href="/adventures/${adventureId}"]`) });
+    await expectLocal(row.getByTestId("last-played").locator("time"));
     expect(problems).toEqual([]);
     await deleteAdventure(adventureId);
   });

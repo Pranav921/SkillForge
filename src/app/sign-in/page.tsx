@@ -6,17 +6,24 @@ import { APP_NAME, pageTitle } from "@/lib/app-info";
 import { loadAuthConfig } from "@/server/auth/config";
 import { safeNextPath } from "@/server/auth/next-path";
 import { signInTestUserAction, signInWithProviderAction } from "../auth-actions";
+import { Mark } from "../brand";
+import { Message } from "../message";
+import { SignInSkeleton } from "../skeletons";
 import { SubmitButton } from "../submit-button";
 
 export const metadata: Metadata = { title: pageTitle("Sign in") };
 
 /** Fixed messages, chosen by code: nothing from the query is ever shown. */
-const ERRORS: Record<string, string> = {
-  start: "Sign-in couldn't start. Please try again.",
-  callback: "Sign-in didn't finish. Please try again.",
-  name: "A test name has 1 to 40 letters, numbers, spaces, hyphens or underscores.",
+const TRY_AGAIN = "Please try again.";
+const ERRORS: Record<string, { title: string; text: string }> = {
+  start: { title: "Sign-in couldn't start", text: TRY_AGAIN },
+  callback: { title: "Sign-in didn't finish", text: TRY_AGAIN },
+  name: {
+    title: "That test name can't be used",
+    text: "A test name has 1 to 40 letters, numbers, spaces, hyphens or underscores.",
+  },
 };
-const OTHER_ERROR = "Sign-in didn't work. Please try again.";
+const OTHER_ERROR = { title: "Sign-in didn't work", text: TRY_AGAIN };
 
 const PROVIDERS = [
   { id: "google", label: "Google" },
@@ -25,14 +32,17 @@ const PROVIDERS = [
 
 export default function SignInPage({ searchParams }: PageProps<"/sign-in">) {
   return (
-    <main className="flex flex-1 flex-col items-start gap-4 p-8">
-      <h1>Sign in</h1>
-      <Suspense fallback={<p>Loading sign-in…</p>}>
-        <SignInOptions searchParams={searchParams} />
-      </Suspense>
-      <Link href="/privacy" className="text-sm underline">
-        What is stored when you sign in
-      </Link>
+    <main className="auth-main">
+      <div className="auth-column">
+        <div className="auth-head">
+          <Mark size={32} />
+          <h1 className="t-page">Sign in</h1>
+          <p>Your Adventures and progress are kept with your account in {APP_NAME}.</p>
+        </div>
+        <Suspense fallback={<SignInSkeleton />}>
+          <SignInOptions searchParams={searchParams} />
+        </Suspense>
+      </div>
     </main>
   );
 }
@@ -46,24 +56,42 @@ async function SignInOptions({
   const { next, error } = await searchParams;
   const nextPath = safeNextPath(next);
   const config = loadAuthConfig();
+  const shown =
+    typeof error === "string" && Object.hasOwn(ERRORS, error) ? ERRORS[error] : OTHER_ERROR;
 
+  const links = (
+    <p className="auth-links">
+      <Link href="/privacy">What is stored when you sign in</Link>
+      <Link href="/demo">Explore the demo</Link>
+    </p>
+  );
   if (config.mode === "unconfigured") {
-    return <p>Sign-in isn&apos;t configured on this server yet.</p>;
+    return (
+      <>
+        <Message tone="warning" title="Sign-in isn't available">
+          Sign-in isn&apos;t configured on this server yet.
+        </Message>
+        {links}
+      </>
+    );
   }
   return (
     <>
       {error !== undefined && (
-        <p role="alert" className="notice-error">
-          {typeof error === "string" && Object.hasOwn(ERRORS, error) ? ERRORS[error] : OTHER_ERROR}
-        </p>
+        <Message tone="error" title={shown.title}>
+          {shown.text}
+        </Message>
       )}
-      <p>Your Adventures and progress are kept with your account in {APP_NAME}.</p>
-      <div className="flex flex-wrap gap-3">
-        {PROVIDERS.map(({ id, label }) => (
+      <div className="auth-actions">
+        {PROVIDERS.map(({ id, label }, index) => (
           <form key={id} action={signInWithProviderAction}>
             <input type="hidden" name="provider" value={id} />
             <input type="hidden" name="next" value={nextPath} />
-            <SubmitButton className="btn btn-primary" pendingLabel={`Opening ${label}…`}>
+            {/* One primary button per view: the test form owns it in test mode. */}
+            <SubmitButton
+              className={`btn ${index === 0 && config.mode !== "test" ? "btn-primary" : "btn-secondary"}`}
+              pendingLabel={`Opening ${label}…`}
+            >
               Continue with {label}
             </SubmitButton>
           </form>
@@ -72,7 +100,7 @@ async function SignInOptions({
       {/* The test provider (never in production) adds its form; the buttons above
           then only return here, and stay so the browser tests see the real page. */}
       {config.mode === "test" && (
-        <form action={signInTestUserAction} className="card flex flex-col items-start gap-3">
+        <form action={signInTestUserAction} className="auth-test">
           <input type="hidden" name="next" value={nextPath} />
           <label className="flex flex-col gap-1">
             Test user name
@@ -83,6 +111,7 @@ async function SignInOptions({
           </SubmitButton>
         </form>
       )}
+      {links}
     </>
   );
 }

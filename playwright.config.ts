@@ -81,6 +81,9 @@ export default defineConfig({
   reporter: "list",
   use: {
     trace: "retain-on-failure",
+    // Forge follows the system; the suite and the evidence journey run dark.
+    // Light is covered by specs that set `colorScheme: "light"`.
+    colorScheme: "dark",
   },
   projects: [
     {

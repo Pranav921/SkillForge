@@ -1,5 +1,7 @@
 import { type Page, type Route } from "@playwright/test";
+import { plainText } from "./quiz-text";
 import { expect, test } from "./fixtures";
+import { openSkill, showList } from "./open-skill";
 import { startStarterTree } from "./start-starter-tree";
 import { sampleGitBasics } from "@/domain/content/sample-starter-tree";
 
@@ -18,19 +20,19 @@ async function headerXp(page: Page): Promise<number> {
 async function unlockPractical(page: Page) {
   await page.goto("/");
   const treeUrl = await startStarterTree(page, TREE_TITLE);
-  await page.getByRole("link", { name: "Repository Basics" }).click();
+  await openSkill(page, "Repository Basics");
   await expect(page.getByRole("heading", { name: "Knowledge Quest" })).toBeVisible();
   for (const q of QUESTIONS) {
     const correct = q.options.find((o) => o.correct)!;
     await page
-      .getByRole("group", { name: q.text, exact: true })
-      .getByRole("radio", { name: correct.text, exact: true })
+      .getByRole("group", { name: plainText(q.text), exact: true })
+      .getByRole("radio", { name: plainText(correct.text), exact: true })
       .check();
   }
-  await page.getByRole("button", { name: "Submit Attempt" }).click();
+  await page.getByRole("button", { name: "Submit answers" }).click();
   await expect(page.getByRole("heading", { name: "Quest passed" })).toBeVisible();
   await page.goto(treeUrl);
-  await page.getByRole("link", { name: PRACTICAL }).click();
+  await openSkill(page, PRACTICAL);
   await expect(page.getByRole("heading", { name: "Practical Quest" })).toBeVisible();
   return treeUrl;
 }
@@ -38,14 +40,14 @@ async function unlockPractical(page: Page) {
 test("drafts: quiz selections and a reflection survive a reload", async ({ page }) => {
   await page.goto("/");
   await startStarterTree(page, TREE_TITLE);
-  await page.getByRole("link", { name: "Repository Basics" }).click();
+  await openSkill(page, "Repository Basics");
   await expect(page.getByRole("heading", { name: "Knowledge Quest" })).toBeVisible();
 
   const first = QUESTIONS[0];
   const pick = first.options.find((o) => !o.correct)!;
   const radio = page
-    .getByRole("group", { name: first.text, exact: true })
-    .getByRole("radio", { name: pick.text, exact: true });
+    .getByRole("group", { name: plainText(first.text), exact: true })
+    .getByRole("radio", { name: plainText(pick.text), exact: true });
   await radio.check();
   await page.reload();
   await expect(radio).toBeChecked();
@@ -70,13 +72,13 @@ test("drafts: a failed quiz submit keeps the answers, a confirmed one clears the
     );
   await page.goto("/");
   await startStarterTree(page, TREE_TITLE);
-  await page.getByRole("link", { name: "Repository Basics" }).click();
+  await openSkill(page, "Repository Basics");
   await expect(page.getByRole("heading", { name: "Knowledge Quest" })).toBeVisible();
 
   const radioFor = (q: (typeof QUESTIONS)[number], optionText: string) =>
     page
-      .getByRole("group", { name: q.text, exact: true })
-      .getByRole("radio", { name: optionText, exact: true });
+      .getByRole("group", { name: plainText(q.text), exact: true })
+      .getByRole("radio", { name: plainText(optionText), exact: true });
   for (const q of QUESTIONS) {
     await radioFor(q, q.options.find((o) => o.correct)!.text).check();
   }
@@ -88,8 +90,9 @@ test("drafts: a failed quiz submit keeps the answers, a confirmed one clears the
       ? route.abort()
       : route.continue();
   await page.route("**/*", abortActions);
-  await page.getByRole("button", { name: "Submit Attempt" }).click();
+  await page.getByRole("button", { name: "Submit answers" }).click();
   await expect(page.getByText("The Attempt could not be submitted")).toBeVisible();
+  await expect(page.getByText("Your answers are kept, so try again.")).toBeVisible();
   await page.unroute("**/*", abortActions);
   expect(await quizDraftKeys()).toHaveLength(1);
 
@@ -100,12 +103,12 @@ test("drafts: a failed quiz submit keeps the answers, a confirmed one clears the
   await expect(page.getByText("No Attempts yet.")).toBeVisible();
 
   // A confirmed submit clears the draft, so a reload shows none.
-  await page.getByRole("button", { name: "Submit Attempt" }).click();
+  await page.getByRole("button", { name: "Submit answers" }).click();
   await expect(page.getByRole("heading", { name: "Quest passed" })).toBeVisible();
   expect(await quizDraftKeys()).toHaveLength(0);
   await page.reload();
   expect(await quizDraftKeys()).toHaveLength(0);
-  await expect(page.getByRole("radio", { checked: true })).toHaveCount(0);
+  await expect(page.getByRole("main").getByRole("radio", { checked: true })).toHaveCount(0);
 });
 
 test("Practical Quest: cancelling records nothing, confirming records a Self-reported Completion", async ({
@@ -128,6 +131,7 @@ test("Practical Quest: cancelling records nothing, confirming records a Self-rep
   await expect(page.getByRole("button", { name: "Mark as done" })).toBeVisible();
   expect(await headerXp(page)).toBe(xpBefore);
   await page.goto(treeUrl);
+  await showList(page);
   const row = page.getByText(PRACTICAL, { exact: true }).locator("xpath=ancestor::li");
   await expect(row).toContainText("Available");
   await expect(row).not.toContainText("Self-reported");
@@ -147,10 +151,11 @@ test("Practical Quest: cancelling records nothing, confirming records a Self-rep
 
   // The reflection draft is gone after submit, and the List view marks the Completion.
   await page.goto(treeUrl);
+  await showList(page);
   await expect(
     page.getByText(PRACTICAL, { exact: true }).locator("xpath=ancestor::li"),
-  ).toContainText("Self-reported");
-  await page.getByRole("button", { name: "Graph view" }).click();
+  ).toContainText("Completed · self-reported");
+  await page.getByRole("button", { name: "Map", exact: true }).click();
   await expect(page.getByTestId("skill-graph").getByText("Self-reported")).toHaveCount(1);
 
   expect(pageErrors).toEqual([]);

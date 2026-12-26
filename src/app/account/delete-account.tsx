@@ -40,7 +40,7 @@ export function DeleteAccount() {
             </>
           }
         >
-          <p className="mb-3">
+          <p className="delete-account-text">
             This is permanent. Your Adventures, Attempts, Completions and XP are deleted and cannot
             be recovered.
           </p>

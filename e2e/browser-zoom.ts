@@ -45,7 +45,7 @@ export async function openZoomedBrowser(
     await context.addCookies(savedCookies(authStateFile(new URL(baseURL).port)));
     const page = context.pages()[0] ?? (await context.newPage());
     await page.addLocatorHandler(page.locator("dialog.level-up[open]"), async (dialog) => {
-      await dialog.getByRole("button", { name: "Close" }).click();
+      await dialog.getByRole("button", { name: "Continue" }).click();
     });
     await page.goto("/");
     const reported = await page.evaluate(() => ({
@@ -80,12 +80,11 @@ export async function saveZoomedScreenshot(page: Page, file: string) {
   }
 }
 
-/** Opens an Adventure's Graph view, with the page at its top and the view applied. */
+/** Opens an Adventure's Map (its default view), with the first view applied. */
 export async function openZoomedGraph(page: Page, treeUrl: string) {
   await page.goto(treeUrl);
   await page.waitForLoadState("networkidle");
   await page.evaluate(() => document.fonts.ready);
-  await page.getByRole("button", { name: "Graph view" }).click();
   const graph = page.getByTestId("skill-graph");
   await expect(graph.locator('[data-testid^="skill-node-"]').first()).toBeVisible();
   // Shown once the cards are measured and the first view is applied.

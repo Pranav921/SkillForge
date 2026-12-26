@@ -58,4 +58,16 @@ describe("Sample: Git Basics Starter Tree", () => {
     }
     expect(sampleGitBasics.links).toBeUndefined();
   });
+
+  it("marks code in every Lesson body and learning objective with backticks", () => {
+    const strip = (text: string) =>
+      text.replace(/```[\s\S]*?```/g, "").replace(/`[^`\n]+`/g, "");
+    const checks = [/\bgit [a-z]/, /\.gitignore\b/, /\.git\b/];
+    for (const s of skills) {
+      const { lesson } = sampleGitBasics.skills[s.id];
+      for (const text of [lesson.body, ...lesson.learningObjectives, ...s.learningObjectives]) {
+        for (const check of checks) expect(strip(text), `${s.id}: ${check}`).not.toMatch(check);
+      }
+    }
+  });
 });

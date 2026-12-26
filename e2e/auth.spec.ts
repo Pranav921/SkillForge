@@ -23,8 +23,10 @@ const signInUrl = (next: string) => new RegExp(`/sign-in\\?next=${encodeURICompo
 test("a signed-out visitor sees a public home page with a way to sign in", async ({ page }) => {
   await page.goto("/");
 
-  await expect(page.getByRole("heading", { level: 1, name: "SkillForge" })).toBeVisible();
-  await expect(page).toHaveTitle("SkillForge");
+  await expect(
+    page.getByRole("heading", { level: 1, name: /Goal into a Skill\sTree of Lessons and Quests/ }),
+  ).toBeVisible();
+  await expect(page).toHaveTitle(/^SkillForge: turn a Goal into a Skill Tree/);
   await expect(page.getByRole("main").getByRole("link", { name: "Sign in" })).toBeVisible();
   const header = page.locator("header");
   await expect(header.getByRole("link", { name: "Sign in" })).toBeVisible();
@@ -35,7 +37,47 @@ test("a signed-out visitor sees a public home page with a way to sign in", async
   await header.getByRole("link", { name: "Sign in" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Sign in" })).toBeVisible();
   await expect(page.getByLabel("Test user name")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Continue with Google" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Continue with GitHub" })).toBeVisible();
+  const main = page.getByRole("main");
+  await expect(main.getByRole("link", { name: "What is stored when you sign in" })).toHaveAttribute(
+    "href",
+    "/privacy",
+  );
+  await expect(main.getByRole("link", { name: "Explore the demo" })).toHaveAttribute(
+    "href",
+    "/demo",
+  );
   await expectNoSeriousViolations(page);
+});
+
+test("the public header marks the page you are on", async ({ page }) => {
+  const nav = page.locator("header.public-header:not(.shell-skeleton)");
+  const links = ["Demo", "Privacy notice", "Sign in"];
+  for (const [path, current] of [
+    ["/sign-in", "Sign in"],
+    ["/privacy", "Privacy notice"],
+    ["/demo", "Demo"],
+    ["/", null],
+  ] as const) {
+    await page.goto(path);
+    await expect(nav).toBeVisible();
+    for (const name of links) {
+      const link = nav.getByRole("link", { name, exact: true });
+      if (name === current) {
+        await expect(link, path).toHaveAttribute("aria-current", "page");
+        // More than colour: heavier text and a bar under it.
+        const style = await link.evaluate((el) => {
+          const s = getComputedStyle(el);
+          return { weight: Number(s.fontWeight), bar: s.boxShadow };
+        });
+        expect(style.weight).toBeGreaterThanOrEqual(600);
+        expect(style.bar).not.toBe("none");
+      } else {
+        await expect(link, `${path} ${name}`).not.toHaveAttribute("aria-current", /.+/);
+      }
+    }
+  }
 });
 
 test("a protected page asks for sign-in and returns there; sign out ends it", async ({ page }) => {
@@ -48,9 +90,10 @@ test("a protected page asks for sign-in and returns there; sign out ends it", as
   await expect(page.getByText("Signed in as Ada.")).toBeVisible();
 
   // The account control, by keyboard.
-  const control = page.locator("header").getByRole("button", { name: "Account menu for Ada" });
-  const account = page.locator("header").getByRole("link", { name: "Account", exact: true });
-  const signOut = page.locator("header").getByRole("button", { name: "Sign out" });
+  const sidebar = page.locator("aside");
+  const control = sidebar.getByRole("button", { name: "Account menu for Ada" });
+  const account = sidebar.getByRole("link", { name: "Account", exact: true });
+  const signOut = sidebar.getByRole("button", { name: "Sign out" });
   await expect(control).toHaveAttribute("aria-expanded", "false");
   await expect(signOut).toBeHidden();
   await control.focus();
@@ -67,7 +110,9 @@ test("a protected page asks for sign-in and returns there; sign out ends it", as
   await signOut.click();
 
   await expect(page).toHaveURL(/\/$/);
-  await expect(page.getByRole("heading", { level: 1, name: "SkillForge" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { level: 1, name: /Goal into a Skill\sTree of Lessons and Quests/ }),
+  ).toBeVisible();
   await expect(page.locator("header").getByRole("link", { name: "Sign in" })).toBeVisible();
   await page.goto("/account");
   await expect(page).toHaveURL(signInUrl("/account"));
@@ -102,15 +147,22 @@ test("Adventure pages and the API refuse a signed-out visitor", async ({ page, b
 });
 
 test("a sign-in error shows a fixed message and never the query's text", async ({ page }) => {
-  await page.goto("/sign-in?error=callback");
-  await expect(page.getByRole("main").getByRole("alert")).toHaveText(
-    "Sign-in didn't finish. Please try again.",
+  // A title that says what happened and one sentence that says what to do.
+  const expectError = async (query: string, title: string, sentence: string) => {
+    await page.goto(`/sign-in?error=${query}`);
+    const alert = page.getByRole("main").getByRole("alert");
+    await expect(alert).toBeVisible();
+    await expect(alert.locator(".message-title")).toHaveText(title);
+    await expect(alert.locator(".message-text")).toHaveText(sentence);
+  };
+  await expectError("callback", "Sign-in didn't finish", "Please try again.");
+  await expectError("start", "Sign-in couldn't start", "Please try again.");
+  await expectError(
+    "name",
+    "That test name can't be used",
+    "A test name has 1 to 40 letters, numbers, spaces, hyphens or underscores.",
   );
-
-  await page.goto("/sign-in?error=Call%20this%20number");
-  await expect(page.getByRole("main").getByRole("alert")).toHaveText(
-    "Sign-in didn't work. Please try again.",
-  );
+  await expectError("Call%20this%20number", "Sign-in didn't work", "Please try again.");
   await expect(page.getByText("Call this number")).toHaveCount(0);
 
   // A return address on another origin is ignored.

@@ -27,6 +27,8 @@ const nextConfig: NextConfig = {
   distDir: process.env.SKILLFORGE_DIST_DIR || ".next",
   cacheComponents: true,
   partialPrefetching: true,
+  // The dev indicator would cover the sidebar's account row in screenshots.
+  devIndicators: false,
   // `next dev` would otherwise write an AGENTS.md file, which this project doesn't use.
   agentRules: false,
   experimental: {

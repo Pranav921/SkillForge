@@ -1,5 +1,6 @@
 import { completeSkills } from "../complete-skills";
 import { expect, test } from "../fixtures";
+import { openSkill } from "../open-skill";
 import { startStarterTree } from "../start-starter-tree";
 
 // Runs in the `chromium-ai` project, whose server uses the test-only `fixture`
@@ -12,7 +13,7 @@ test("Regenerate Quest replaces the questions and tags earlier Attempts", async 
   await form.getByRole("combobox", { name: "Starting Difficulty" }).selectOption("Beginner");
   await form.getByRole("button", { name: "Build my Adventure" }).click();
   await expect(page).toHaveURL(/\/adventures\/[\w-]+$/);
-  await page.getByRole("link", { name: "Skill 1", exact: true }).click();
+  await openSkill(page, "Skill 1", { exact: true });
   await page.waitForURL(/\/skills\//);
   await expect(page.getByText("Question number 1?")).toBeVisible();
 
@@ -23,7 +24,7 @@ test("Regenerate Quest replaces the questions and tags earlier Attempts", async 
       .getByRole("radio", { name: `Choice ${n}-1`, exact: true })
       .check();
   }
-  await page.getByRole("button", { name: "Submit Attempt" }).click();
+  await page.getByRole("button", { name: "Submit answers" }).click();
   await expect(page.getByRole("heading", { name: "Quest not passed" })).toBeVisible();
   const history = page.getByTestId("attempt-history");
   await expect(history.getByRole("listitem")).toHaveCount(1);
@@ -31,7 +32,7 @@ test("Regenerate Quest replaces the questions and tags earlier Attempts", async 
 
   // Regenerate: new questions, the Lesson stays, and the Attempt is tagged.
   const lessonBefore = await page.getByTestId("lesson-body").innerText();
-  await page.getByRole("button", { name: "Start a new Attempt" }).click();
+  await page.getByRole("button", { name: "Try again" }).click();
   const opener = page.getByRole("button", { name: "Regenerate Quest" });
   await expect(
     page.getByText(
@@ -39,9 +40,20 @@ test("Regenerate Quest replaces the questions and tags earlier Attempts", async 
     ),
   ).toBeVisible();
   // It comes after the questions, not before them.
-  expect((await opener.boundingBox())!.y).toBeGreaterThan(
-    (await page.getByRole("button", { name: "Submit Attempt" }).boundingBox())!.y,
+  // Both boxes are read in one evaluate, in document coordinates, so a scroll
+  // between two calls cannot skew the comparison.
+  const [submitBox, openerBox] = await Promise.all([
+    page.getByRole("button", { name: "Submit answers" }).elementHandle(),
+    opener.elementHandle(),
+  ]);
+  const tops = await page.evaluate(
+    ([a, b]) => {
+      const top = (el: Element) => el.getBoundingClientRect().top + window.scrollY;
+      return { submit: top(a), regenerate: top(b) };
+    },
+    [submitBox!, openerBox!] as const,
   );
+  expect(tops.regenerate).toBeGreaterThan(tops.submit);
 
   // Cancelling keeps the questions and the selected answers.
   const selected = page.getByRole("radio", { name: "Choice 1-1", exact: true });
@@ -64,7 +76,7 @@ test("Regenerate Quest replaces the questions and tags earlier Attempts", async 
   ).toBeVisible();
   await expect(page.getByRole("heading", { name: "Knowledge Quest" })).toBeFocused();
   await expect(page.getByText("Question number 1?", { exact: true })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Submit Attempt" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Submit answers" })).toBeVisible();
   expect(await page.getByTestId("lesson-body").innerText()).toBe(lessonBefore);
   await expect(history.getByRole("listitem")).toHaveCount(1);
   await expect(history).toContainText("earlier version");
@@ -73,11 +85,11 @@ test("Regenerate Quest replaces the questions and tags earlier Attempts", async 
 test("a regenerated Starter Tree Quest says AI wrote it", async ({ page }) => {
   await page.goto("/");
   await startStarterTree(page, "Python Basics");
-  await page.getByRole("link", { name: "Running Python", exact: true }).click();
+  await openSkill(page, "Running Python", { exact: true });
   await page.waitForURL(/\/skills\//);
   const quest = page.getByRole("region", { name: "Knowledge Quest" });
   const notice = page.getByTestId("ai-content-notice");
-  await expect(quest.getByRole("button", { name: "Submit Attempt" })).toBeVisible();
+  await expect(quest.getByRole("button", { name: "Submit answers" })).toBeVisible();
   await expect(notice).toHaveCount(0);
 
   await page.getByRole("button", { name: "Regenerate Quest" }).click();
@@ -102,7 +114,7 @@ test("a Practical Quest's Regenerate says only that the Lesson stays", async ({ 
     "file:./data/e2e-ai.db",
   );
   await page.reload();
-  await page.getByRole("link", { name: "Skill 2", exact: true }).click();
+  await openSkill(page, "Skill 2", { exact: true });
   await expect(page.getByRole("heading", { name: "Practical Quest" })).toBeVisible();
   await expect(
     page.getByText("Regenerating replaces this Quest's task. The Lesson stays.", { exact: true }),

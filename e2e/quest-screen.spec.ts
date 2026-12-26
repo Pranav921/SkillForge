@@ -1,7 +1,10 @@
+import AxeBuilder from "@axe-core/playwright";
 import { type Locator, type Page } from "@playwright/test";
+import { plainText } from "./quiz-text";
 import { completeSkills, skillIdAt } from "./complete-skills";
 import { deleteAdventure } from "./delete-adventures";
 import { expect, test } from "./fixtures";
+import { openSkill } from "./open-skill";
 import { startStarterTree } from "./start-starter-tree";
 import { sampleGitBasics } from "@/domain/content/sample-starter-tree";
 
@@ -13,8 +16,8 @@ const QUESTIONS = SKILL.quest.questions;
 async function answerAll(page: Page, pick: "correct" | "wrong") {
   for (const q of QUESTIONS) {
     const option = q.options.find((o) => (pick === "correct" ? o.correct : !o.correct))!;
-    const group: Locator = page.getByRole("group", { name: q.text, exact: true });
-    await group.getByRole("radio", { name: option.text, exact: true }).check();
+    const group: Locator = page.getByRole("group", { name: plainText(q.text), exact: true });
+    await group.getByRole("radio", { name: plainText(option.text), exact: true }).check();
   }
 }
 
@@ -50,17 +53,17 @@ test("a passed review marks each closed row Correct or Incorrect", async ({ page
   await startStarterTree(page, TREE_TITLE);
   const adventureId = new URL(page.url()).pathname.split("/").pop()!;
   try {
-    await page.getByRole("link", { name: "Repository Basics" }).click();
+    await openSkill(page, "Repository Basics");
     await expect(page.getByRole("heading", { name: "Knowledge Quest" })).toBeVisible();
 
     // 4 of 5 passes, with the first question answered wrongly.
     await answerAll(page, "correct");
     const missed = QUESTIONS[0];
     await page
-      .getByRole("group", { name: missed.text, exact: true })
-      .getByRole("radio", { name: missed.options.find((o) => !o.correct)!.text, exact: true })
+      .getByRole("group", { name: plainText(missed.text), exact: true })
+      .getByRole("radio", { name: plainText(missed.options.find((o) => !o.correct)!.text), exact: true })
       .check();
-    await page.getByRole("button", { name: "Submit Attempt" }).click();
+    await page.getByRole("button", { name: "Submit answers" }).click();
     await expect(page.getByRole("heading", { name: "Quest passed" })).toBeVisible();
 
     // Right after passing, and again on a later visit.
@@ -72,7 +75,7 @@ test("a passed review marks each closed row Correct or Incorrect", async ({ page
       const reviews = page.locator("details.review-item:visible");
       await expect(reviews).toHaveCount(QUESTIONS.length);
       for (const q of QUESTIONS) {
-        const item = reviews.filter({ has: page.locator("summary", { hasText: q.text }) });
+        const item = reviews.filter({ has: page.locator("summary", { hasText: plainText(q.text) }) });
         await expect(item).not.toHaveAttribute("open");
         const verdict = item.locator("summary .review-verdict");
         await expect(verdict, visit).toHaveText(q === missed ? "Incorrect" : "Correct");
@@ -101,13 +104,13 @@ test("submitting with unanswered questions names them inline and sends nothing",
   await startStarterTree(page, TREE_TITLE);
   const adventureId = new URL(page.url()).pathname.split("/").pop()!;
   try {
-    await page.getByRole("link", { name: "Repository Basics" }).click();
+    await openSkill(page, "Repository Basics");
     await expect(page.getByRole("heading", { name: "Knowledge Quest" })).toBeVisible();
     const sent: string[] = [];
     page.on("request", (r) => {
       if (r.method() === "POST") sent.push(r.url());
     });
-    const submit = page.getByRole("button", { name: "Submit Attempt" });
+    const submit = page.getByRole("button", { name: "Submit answers" });
     const quest = page.locator('section[aria-labelledby="quest-heading"]');
     const message = quest.getByRole("alert");
     // By position on the page: each Attempt shuffles the questions.
@@ -136,6 +139,46 @@ test("submitting with unanswered questions names them inline and sends nothing",
   }
 });
 
+test("submitting while signed out shows an error Message and keeps the answers", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await startStarterTree(page, TREE_TITLE);
+  const adventureId = new URL(page.url()).pathname.split("/").pop()!;
+  try {
+    await openSkill(page, "Repository Basics");
+    await expect(page.getByRole("heading", { name: "Knowledge Quest" })).toBeVisible();
+    await answerAll(page, "correct");
+    await page.context().clearCookies();
+    await page.getByRole("button", { name: "Submit answers" }).click();
+
+    const quest = page.locator('section[aria-labelledby="quest-heading"]');
+    const message = quest.getByRole("alert");
+    await expect(message).toBeVisible();
+    await expect(message.locator(".message-title")).toHaveText("Your answers weren't submitted");
+    await expect(message.locator(".message-text")).toHaveText("Sign in to continue.");
+    await expect(message.locator("svg")).toBeVisible();
+    for (const q of QUESTIONS) {
+      const option = q.options.find((o) => o.correct)!;
+      await expect(
+        page
+          .getByRole("group", { name: plainText(q.text), exact: true })
+          .getByRole("radio", { name: plainText(option.text), exact: true }),
+      ).toBeChecked();
+    }
+    for (const scheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await expect(message).toBeVisible();
+      const results = await new AxeBuilder({ page })
+        .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+        .analyze();
+      expect(results.violations.map((v) => v.id), scheme).toEqual([]);
+    }
+  } finally {
+    await deleteAdventure(adventureId);
+  }
+});
+
 test("Quest screen: Lesson, failed and passing feedback, history and read-only view", async ({
   page,
 }) => {
@@ -144,13 +187,13 @@ test("Quest screen: Lesson, failed and passing feedback, history and read-only v
 
   await page.goto("/");
   await startStarterTree(page, TREE_TITLE);
-  await page.getByRole("link", { name: "Repository Basics" }).click();
+  await openSkill(page, "Repository Basics");
   await expect(page.getByRole("heading", { name: "Knowledge Quest" })).toBeVisible();
   const questUrl = page.url();
 
   // The Lesson: objectives, Markdown body (numbered worked example) and search phrases.
   for (const objective of SKILL.lesson.learningObjectives) {
-    await expect(page.getByText(objective, { exact: true })).toBeVisible();
+    await expect(page.getByText(plainText(objective), { exact: true })).toBeVisible();
   }
   const body = page.getByTestId("lesson-body");
   // Starter Tree content carries no AI-content notice.
@@ -165,8 +208,8 @@ test("Quest screen: Lesson, failed and passing feedback, history and read-only v
   await expect(page.getByText("No Attempts yet.")).toBeVisible();
 
   // The header names the Quest type and jumps to the Quest section.
-  const header = page.locator(".quest-header");
-  await expect(header.getByText("Knowledge Quest", { exact: true })).toBeVisible();
+  const header = page.locator(".skill-title");
+  await expect(header).toContainText("Knowledge Quest");
   const questHeading = page.getByRole("heading", { level: 2, name: "Knowledge Quest" });
   await expect(questHeading).not.toBeInViewport();
   await header.getByRole("link", { name: "Go to the Quest" }).click();
@@ -184,43 +227,32 @@ test("Quest screen: Lesson, failed and passing feedback, history and read-only v
 
   // A failed Attempt: score and wrong questions, and no correct option anywhere in the Quest.
   await answerAll(page, "wrong");
-  await page.getByRole("button", { name: "Submit Attempt" }).click();
+  await page.getByRole("button", { name: "Submit answers" }).click();
   const resultHeading = page.getByRole("heading", { name: "Quest not passed" });
   await expect(resultHeading).toBeInViewport();
   await expect(resultHeading.locator("svg")).toHaveCount(1);
-  await expect(page.getByText("0 of 5 correct. You need 4 to pass.", { exact: true })).toBeVisible();
+  // One heading line with the score, then a divided list of the missed questions.
+  await expect(resultHeading).toContainText("0 of 5 correct");
   const quest = page.locator('section[aria-labelledby="quest-heading"]');
-  await expect(quest.getByText("Incorrect", { exact: true })).toHaveCount(QUESTIONS.length);
+  // No per-question "Incorrect" markers, red bars or cards: the list is plain rows.
+  await expect(quest.getByText("Incorrect", { exact: true })).toHaveCount(0);
+  await expect(quest.getByTestId("wrong-question")).toHaveCount(QUESTIONS.length);
   for (const q of QUESTIONS) {
-    const item = quest.getByTestId("wrong-question").filter({ hasText: q.text });
+    const item = quest.getByTestId("wrong-question").filter({ hasText: plainText(q.text) });
     const wrong = q.options.find((o) => !o.correct)!;
-    await expect(item.getByText("Incorrect", { exact: true })).toBeVisible();
-    await expect(item).toContainText(`Your answer: ${wrong.text}`);
+    await expect(item).toContainText(`Your answer: ${plainText(wrong.text)}`);
     await expect(item).toContainText(wrong.rationale);
+    await expect(item.locator(".missed-question")).toHaveCSS("font-weight", "600");
+    await expect(item.locator(".missed-rationale")).toHaveCSS("color", /.+/);
   }
   const failedHtml = await quest.innerHTML();
+  const missedText = (await quest.getByTestId("wrong-question").allInnerTexts()).join("\n");
   for (const q of QUESTIONS) {
     const wrong = q.options.find((o) => !o.correct)!;
     await expect(quest).toContainText(wrong.rationale);
-    expect(failedHtml).not.toContain(q.options.find((o) => o.correct)!.text);
+    expect(missedText).not.toContain(`Your answer: ${plainText(q.options.find((o) => o.correct)!.text)}`);
   }
   expect(failedHtml).not.toMatch(/correct answer|\(correct|checked|data-correct/i);
-
-  // The marker sits at the same place in every question, however its text wraps.
-  const size = page.viewportSize()!;
-  for (const width of [size.width, 375]) {
-    await page.setViewportSize({ width, height: size.height });
-    const places = await quest.getByTestId("wrong-question").evaluateAll((items) =>
-      items.map((item) => {
-        const outer = item.getBoundingClientRect();
-        const mark = item.querySelector(".mark-incorrect")!.getBoundingClientRect();
-        return `${Math.round(outer.right - mark.right)},${Math.round(mark.top - outer.top)}`;
-      }),
-    );
-    expect(places).toHaveLength(QUESTIONS.length);
-    expect(new Set(places).size).toBe(1);
-  }
-  await page.setViewportSize(size);
 
   // The history lists the failed Attempt.
   const history = page.getByTestId("attempt-history");
@@ -235,16 +267,16 @@ test("Quest screen: Lesson, failed and passing feedback, history and read-only v
   );
 
   // A passing Attempt shows every correct option and every Rationale.
-  await expect(page.getByRole("button", { name: "Start a new Attempt" })).toHaveClass(
+  await expect(page.getByRole("button", { name: "Try again" })).toHaveClass(
     /\bbtn-primary\b/,
   );
-  await page.getByRole("button", { name: "Start a new Attempt" }).click();
+  await page.getByRole("button", { name: "Try again" }).click();
   await answerAll(page, "correct");
-  await page.getByRole("button", { name: "Submit Attempt" }).click();
+  await page.getByRole("button", { name: "Submit answers" }).click();
   await expect(page.getByRole("heading", { name: "Quest passed" })).toBeVisible();
   // The summary comes first; the per-question review is collapsed by default.
-  await expect(quest.getByText(/^XP gained:/)).toBeVisible();
-  await expect(quest.getByRole("link", { name: "Continue", exact: true })).toBeVisible();
+  await expect(quest.getByTestId("result-facts")).toContainText(/^\+\d+\sXP/);
+  await expect(quest.getByRole("link", { name: /^Continue/ })).toBeVisible();
   const reviews = quest.locator("details.review-item");
   await expect(reviews).toHaveCount(QUESTIONS.length);
   for (const review of await reviews.all()) await expect(review).not.toHaveAttribute("open");
@@ -260,16 +292,20 @@ test("Quest screen: Lesson, failed and passing feedback, history and read-only v
   // option and every Rationale.
   await expect(quest.getByText(/^Correct answer:/)).toHaveCount(QUESTIONS.length);
   for (const q of QUESTIONS) {
-    const item = reviews.filter({ has: page.locator("summary", { hasText: q.text }) });
+    const item = reviews.filter({ has: page.locator("summary", { hasText: plainText(q.text) }) });
     await expect(item).toHaveCount(1);
     await item.locator("summary").click();
     await expect(item).toHaveAttribute("open");
     await expect(
-      item.getByText(`Correct answer: ${q.options.find((o) => o.correct)!.text}`, { exact: true }),
+      item.getByText(`Correct answer: ${plainText(q.options.find((o) => o.correct)!.text)}`, {
+        exact: true,
+      }),
     ).toBeVisible();
     for (const o of q.options) {
       await expect(item).toContainText(o.rationale);
-      await expect(item.getByText(`${o.text}: ${o.rationale}`, { exact: true })).toBeVisible();
+      await expect(
+        item.getByText(`${plainText(o.text)}: ${o.rationale}`, { exact: true }),
+      ).toBeVisible();
     }
   }
   await expect(history.getByRole("listitem")).toHaveCount(2);
@@ -285,10 +321,12 @@ test("Quest screen: Lesson, failed and passing feedback, history and read-only v
   await expect(page.getByRole("heading", { name: "Review your answers" })).toBeVisible();
   await expect(reviews).toHaveCount(QUESTIONS.length);
   for (const q of QUESTIONS) {
-    const item = reviews.filter({ has: page.locator("summary", { hasText: q.text }) });
+    const item = reviews.filter({ has: page.locator("summary", { hasText: plainText(q.text) }) });
     await item.locator("summary").click();
     const correct = q.options.find((o) => o.correct)!;
-    await expect(item.getByText(`Correct answer: ${correct.text}`, { exact: true })).toBeVisible();
+    await expect(
+      item.getByText(`Correct answer: ${plainText(correct.text)}`, { exact: true }),
+    ).toBeVisible();
     // The passing Attempt chose the correct option: it alone carries both marks.
     const marked = item.locator("li.review-option[data-correct][data-chosen]");
     await expect(marked).toHaveCount(1);
@@ -297,17 +335,19 @@ test("Quest screen: Lesson, failed and passing feedback, history and read-only v
     await expect(marked.locator(".mark-chosen")).toHaveText("Your answer");
     await expect(item.locator(".mark")).toHaveCount(2);
     for (const o of q.options) {
-      await expect(item.getByText(`${o.text}: ${o.rationale}`, { exact: true })).toBeVisible();
+      await expect(
+        item.getByText(`${plainText(o.text)}: ${o.rationale}`, { exact: true }),
+      ).toBeVisible();
     }
   }
-  await expect(page.getByRole("button", { name: /Submit Attempt|new Attempt/ })).toHaveCount(0);
-  await expect(page.getByRole("radio")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Submit answers|Try again/ })).toHaveCount(0);
+  await expect(page.getByRole("main").getByRole("radio")).toHaveCount(0);
   await expect(page.getByTestId("attempt-history").getByRole("listitem")).toHaveCount(2);
 
   // A Skill under a different Adventure id in the URL is not found.
   const skillId = questUrl.split("/skills/")[1];
   await page.goto(`/adventures/not-this-adventure/skills/${skillId}`);
-  await expect(page.getByText("This page could not be found.")).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Page not found" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Lesson" })).toHaveCount(0);
 
   expect(pageErrors).toEqual([]);

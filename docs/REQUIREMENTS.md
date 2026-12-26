@@ -137,7 +137,7 @@ Decisions reached in requirements discovery, building on the original project br
 ### Progression and dashboard
 
 - **Level curve:** Level L needs 100 × L × (L − 1) total XP. It's a tunable constant. A typical 12-Skill Adventure, Boss included, reaches about Level 5.
-- **Dashboard:** each Adventure card shows its Goal, completion percentage, a Conquered badge and when it was last played. The header always shows the Learner's Level and an XP bar.
+- **Dashboard:** each Adventure card shows its Goal, completion percentage, a Conquered badge and when it was last played. The sidebar (or, on phones, the top bar) always shows the Learner's Level and XP progress.
 - **Generation on first open:**
   - A Skill's Lesson and Quest are generated together the first time it is opened.
   - Regenerate Quest uses the stored Lesson as context.
@@ -199,13 +199,14 @@ Decisions reached in requirements discovery, building on the original project br
 
 ## Visual direction (Round 3)
 
-- **Theme:** Arcane Constellation, dark only.
-  - Glowing, interconnected Skill nodes.
-  - Connections light up as Prerequisites are Completed.
-  - Gold XP accents and readable sans-serif text.
-- **Feedback moments:**
+- **Theme:** Forge, described in [`design-system.md`](design-system.md) (ADR [0008](adr/0008-forge-design-system.md)).
+  - Light and dark themes follow the system, with a System / Light / Dark override kept in the browser.
+  - IBM Plex Sans for text, IBM Plex Mono for numbers.
+  - One accent (ember) marks the next action only. Flat surfaces: no gradients, glows or shadows in the page flow.
+  - Lines between Completed Skills turn green as Prerequisites are Completed.
+- **Feedback moments** (kept, played once, with no looping motion):
   - an animated XP counter when a Skill is Completed
-  - a pulse on newly Available Skills
+  - a highlight on newly Available Skills
   - a level-up dialog
   - a Conquered celebration
 - **No sound.**

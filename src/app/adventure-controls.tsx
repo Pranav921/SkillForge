@@ -1,5 +1,6 @@
 "use client";
 
+import { Ellipsis } from "lucide-react";
 import { useEffect, useRef, useState, useTransition, type RefObject } from "react";
 import { nameProblem } from "@/domain/limits";
 import { useAnnounceDeletion } from "./adventures-section";
@@ -36,6 +37,9 @@ export function AdventureControls({
   const [pending, startTransition] = useTransition();
   const announceDeletion = useAnnounceDeletion();
   const deleteButtonRef = useRef<HTMLButtonElement>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuId = `row-menu-${adventureId}`;
+  const moreButtonRef = useRef<HTMLButtonElement>(null);
   const nameErrorId = `name-error-${adventureId}`;
   const nameFieldRef = useRef<HTMLInputElement>(null);
   const renameButtonRef = useRef<HTMLButtonElement>(null);
@@ -48,7 +52,7 @@ export function AdventureControls({
   }, [renaming]);
 
   function closeRename() {
-    focusNext.current = renameButtonRef;
+    focusNext.current = moreButtonRef;
     setRenaming(false);
   }
 
@@ -91,12 +95,73 @@ export function AdventureControls({
   }
 
   return (
-    <div className="flex flex-col gap-2">
-      {error && <p role="alert">{error}</p>}
-      {renaming ? (
+    <>
+      <div
+        className="adv-row-menu"
+        onBlur={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget)) setMenuOpen(false);
+        }}
+        onKeyDown={(e) => {
+          if (e.key !== "Escape" || !menuOpen) return;
+          e.preventDefault();
+          setMenuOpen(false);
+          moreButtonRef.current?.focus();
+        }}
+      >
+        <button
+          type="button"
+          ref={moreButtonRef}
+          className="btn btn-ghost btn-small"
+          aria-label={`More actions for ${name}`}
+          aria-expanded={menuOpen}
+          aria-controls={menuId}
+          onClick={(e) => {
+            // Safari doesn't focus a clicked button, and closing relies on focus.
+            e.currentTarget.focus();
+            setMenuOpen(!menuOpen);
+          }}
+        >
+          <Ellipsis aria-hidden="true" size={18} />
+        </button>
+        <div id={menuId} className="row-menu-panel" hidden={!menuOpen} tabIndex={-1}>
+          <button
+            type="button"
+            ref={renameButtonRef}
+            aria-label={`Rename ${name}`}
+            className="menu-item"
+            onClick={() => {
+              setDraftName(name);
+              focusNext.current = nameFieldRef;
+              setMenuOpen(false);
+              setRenaming(true);
+            }}
+          >
+            Rename
+          </button>
+          <button
+            type="button"
+            ref={deleteButtonRef}
+            aria-label={`Delete ${name}`}
+            disabled={pending}
+            className="menu-item menu-danger"
+            onClick={() => {
+              setMenuOpen(false);
+              askToDelete();
+            }}
+          >
+            Delete
+          </button>
+        </div>
+      </div>
+      {error && (
+        <p role="alert" className="w-full">
+          {error}
+        </p>
+      )}
+      {renaming && (
         <form
           aria-label={`Rename ${name}`}
-          className="flex flex-wrap items-center gap-2"
+          className="flex w-full flex-wrap items-center gap-2"
           noValidate
           onSubmit={(e) => {
             e.preventDefault();
@@ -142,37 +207,11 @@ export function AdventureControls({
             Cancel
           </button>
         </form>
-      ) : (
-        <div className="flex gap-2">
-          <button
-            type="button"
-            ref={renameButtonRef}
-            aria-label={`Rename ${name}`}
-            onClick={() => {
-              setDraftName(name);
-              focusNext.current = nameFieldRef;
-              setRenaming(true);
-            }}
-            className="btn btn-secondary btn-small"
-          >
-            Rename
-          </button>
-          <button
-            type="button"
-            ref={deleteButtonRef}
-            aria-label={`Delete ${name}`}
-            disabled={pending}
-            onClick={askToDelete}
-            className="btn btn-destructive btn-small"
-          >
-            Delete
-          </button>
-        </div>
       )}
       {preview && (
         <ConfirmDialog
           headingId={`delete-heading-${adventureId}`}
-          returnFocusRef={deleteButtonRef}
+          returnFocusRef={moreButtonRef}
           heading={`Delete ${name}?`}
           onClose={() => setPreview(null)}
           actions={
@@ -207,6 +246,6 @@ export function AdventureControls({
           </p>
         </ConfirmDialog>
       )}
-    </div>
+    </>
   );
 }

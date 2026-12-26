@@ -46,6 +46,10 @@ export function TermTip({
     panel.showPopover();
     const place = () => {
       const t = trigger.getBoundingClientRect();
+      // Measured at the left edge, where the text has all the room it can take, so its
+      // size does not change when it is moved.
+      panel.style.left = `${EDGE}px`;
+      panel.style.top = "0px";
       const { offsetWidth: width, offsetHeight: height } = panel;
       const below = t.bottom + GAP;
       const over = t.top - GAP - height;
@@ -53,14 +57,26 @@ export function TermTip({
       const fitsOver = over >= EDGE;
       const useOver = above ? fitsOver : !fitsBelow && fitsOver;
       const right = document.documentElement.clientWidth - width - EDGE;
+      // Never over the sidebar: the left bound is the content area's edge.
+      const contentLeft = trigger.closest(".shell-content")?.getBoundingClientRect().left ?? 0;
+      const left = Math.max(EDGE, contentLeft + EDGE);
       panel.style.top = `${useOver ? over : below}px`;
-      panel.style.left = `${Math.max(EDGE, Math.min(t.left + (t.width - width) / 2, right))}px`;
+      panel.style.left = `${Math.max(left, Math.min(t.left + (t.width - width) / 2, right))}px`;
     };
     place();
     // It stays attached to its button while anything scrolls or the window changes.
     window.addEventListener("scroll", place, true);
     window.addEventListener("resize", place);
+    // A late font or content change that moves the button moves the text with it.
+    const observer = new ResizeObserver(place);
+    observer.observe(document.body);
+    let live = true;
+    void document.fonts.ready.then(() => {
+      if (live) place();
+    });
     return () => {
+      live = false;
+      observer.disconnect();
       window.removeEventListener("scroll", place, true);
       window.removeEventListener("resize", place);
       if (panel.matches(":popover-open")) panel.hidePopover();

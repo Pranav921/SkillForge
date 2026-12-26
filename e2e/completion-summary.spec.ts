@@ -1,8 +1,10 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Locator, Page } from "@playwright/test";
+import { plainText } from "./quiz-text";
 import { completeSkills } from "./complete-skills";
 import { deleteAdventure } from "./delete-adventures";
 import { expect, test } from "./fixtures";
+import { openSkill } from "./open-skill";
 import { startStarterTree } from "./start-starter-tree";
 import { pythonBasics } from "@/domain/content/python-starter-tree";
 import { sampleGitBasics } from "@/domain/content/sample-starter-tree";
@@ -25,16 +27,16 @@ const QUESTIONS = QUEST.questions;
 async function startAndPass(page: Page) {
   await page.goto("/");
   await startStarterTree(page, TREE_TITLE);
-  await page.getByRole("link", { name: FIRST_SKILL.name }).click();
+  await openSkill(page, FIRST_SKILL.name);
   await expect(page.getByRole("heading", { name: "Knowledge Quest" })).toBeVisible();
   for (const q of QUESTIONS) {
     const correct = q.options.find((o) => o.correct)!;
     await page
-      .getByRole("group", { name: q.text, exact: true })
-      .getByRole("radio", { name: correct.text, exact: true })
+      .getByRole("group", { name: plainText(q.text), exact: true })
+      .getByRole("radio", { name: plainText(correct.text), exact: true })
       .check();
   }
-  await page.getByRole("button", { name: "Submit Attempt" }).click();
+  await page.getByRole("button", { name: "Submit answers" }).click();
   await expect(page.getByRole("heading", { name: "Quest passed" })).toBeVisible();
   // A pass may reach a new Level; its modal dialog would make the page behind it inert.
   const levelUp = page.locator("dialog.level-up[open]");
@@ -72,7 +74,10 @@ function animation(locator: Locator) {
 async function treeNext(page: Page, adventureId: string) {
   const tab = await page.context().newPage();
   await tab.goto(`/adventures/${adventureId}`);
-  const text = await tab.locator("#next-step").innerText();
+  // The map's one Recommended next node (the map is the page's default view).
+  const node = tab.locator(".skill-node-recommended");
+  await expect(node).toHaveCount(1);
+  const text = `Recommended next: ${(await node.locator(".skill-node-name").innerText()).trim()}`;
   const href = await tab.getByRole("link", { name: "Continue", exact: true }).getAttribute("href");
   await tab.close();
   return { text, href: href! };
@@ -88,38 +93,77 @@ test("a pass shows the summary first, and Continue reaches the next step", async
   await startAndPass(page);
 
   const feedback = page.locator('section[aria-labelledby="feedback-heading"]');
-  await expect(
-    feedback.getByText(`Score: ${QUESTIONS.length} of ${QUESTIONS.length}`),
-  ).toBeVisible();
-  await expect(feedback.getByText("XP gained: 100")).toBeVisible();
-  await expect(feedback.getByRole("progressbar", { name: "Level progress" })).toBeVisible();
-  await expect(feedback.getByText(/^Level \d+ · \d+ of \d+ XP to Level \d+$/)).toBeVisible();
+  // One heading line with the score, then one facts line: XP, progress and Level.
+  await expect(feedback.getByRole("heading", { name: "Quest passed" })).toContainText(
+    `${QUESTIONS.length} of ${QUESTIONS.length}`,
+  );
+  const facts = feedback.getByTestId("result-facts");
+  await expect(facts).toHaveText(/^\+100\sXP · 1 of \d+ Skills · (Level \d+|Level up! You are Level \d+), \d+ \/ \d+\sXP$/);
+  await expect(facts).toContainText(/\d+ \/ \d+\sXP$/);
+  // Only the numbers are mono, at the line's own size; the words are in the body font.
+  const mono = await facts.evaluate((line) => {
+    const lineSize = getComputedStyle(line).fontSize;
+    return [line, ...line.querySelectorAll("*")]
+      .filter((el) => /monospace/i.test(getComputedStyle(el).fontFamily))
+      .map((el) => ({
+        text: el.textContent ?? "",
+        sameSize: getComputedStyle(el).fontSize === lineSize,
+      }));
+  });
+  expect(mono.length).toBeGreaterThan(0);
+  expect(mono[0].text).not.toBe(await facts.textContent());
+  for (const item of mono) {
+    expect(item.text).toMatch(/^[\d+/ ]+$/);
+    expect(item.sameSize).toBe(true);
+  }
+  // The Level number is mono too; each unit stays with its number (non-breaking space), and the
+  // numbers after the comma have a gap of their own, so "Level 1, 100 / 200" never reads "1,100".
+  expect(mono.some((item) => /^\d+$/.test(item.text))).toBe(true);
+  expect(await facts.textContent()).toMatch(/\+100\u00a0XP/);
+  expect(await facts.textContent()).toMatch(/\d+ \/ \d+\u00a0XP$/);
+  const gap = await facts
+    .locator(".facts-after-comma")
+    .evaluate((el) => parseFloat(getComputedStyle(el).marginInlineStart));
+  expect(gap).toBeGreaterThanOrEqual(5);
+  // The Adventure's new done/total: one Skill is Completed.
+  await expect(feedback.getByTestId("adventure-progress")).toHaveText(/^1 of \d+ Skills$/);
+  await expect(feedback.getByRole("progressbar")).toHaveCount(0);
 
-  // The newly Available Skills are links to their pages.
+  // The newly Available Skills are links that select them on the map.
   const fresh = feedback.getByTestId("newly-available");
   await expect(fresh.first()).toBeVisible();
   for (const item of await fresh.all()) {
-    await expect(item.getByRole("link")).toHaveAttribute("href", /\/skills\//);
+    await expect(item.getByRole("link")).toHaveAttribute("href", /\/adventures\/[^/]+\?skill=/);
+    // Icon, state word and link share one baseline.
+    const tops = await item.evaluate((li) => {
+      const bottoms = [li.querySelector(".badge"), li.querySelector("a")].map((el) => {
+        const range = document.createRange();
+        range.selectNodeContents(el!.lastChild!);
+        return range.getBoundingClientRect().bottom;
+      });
+      return bottoms;
+    });
+    expect(Math.abs(tops[0] - tops[1])).toBeLessThanOrEqual(2);
   }
 
   // The summary precedes the review, and the review is collapsed.
   const order = await feedback.evaluate((el) => {
     const text = el.textContent ?? "";
-    return text.indexOf("XP gained") < text.indexOf("Review your answers");
+    return text.indexOf("Newly available") < text.indexOf("Review your answers");
   });
   expect(order).toBe(true);
   await expect(feedback.locator("details.review-item")).toHaveCount(QUESTIONS.length);
   await expect(feedback.locator("details.review-item[open]")).toHaveCount(0);
   await expect(feedback.getByRole("link", { name: "View Skill Tree" })).toBeVisible();
 
-  // The summary names the Skill Tree page's next step.
+  // The next Skill is named once in the list and once on the button: no extra line.
   const recommended = await treeNext(page, adventureOf(page));
-  await expect(feedback.locator("#feedback-next")).toHaveText(recommended.text);
+  await expect(feedback).not.toContainText("Recommended next");
 
-  // Continue alone reaches that Skill's Lesson.
-  await feedback.getByRole("link", { name: "Continue", exact: true }).click();
-  await page.waitForURL((url) => url.pathname === recommended.href);
+  // The one primary action names that Skill and alone reaches its Lesson.
   const nextName = recommended.text.replace(/^Recommended next: /, "");
+  await feedback.getByRole("link", { name: `Continue: ${nextName}`, exact: true }).click();
+  await page.waitForURL((url) => url.pathname === recommended.href);
   await expect(page.getByRole("heading", { level: 1, name: nextName, exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Lesson" })).toBeVisible();
 
@@ -132,7 +176,7 @@ test("a Practical Quest Completion shows a summary with Continue", async ({ page
   await startAndPass(page);
   await page.getByRole("link", { name: "Back to Skill Tree" }).click();
   await page.waitForURL((url) => /^\/adventures\/[^/]+$/.test(url.pathname), { timeout: 30_000 });
-  await page.getByRole("link", { name: PRACTICAL, exact: true }).click();
+  await openSkill(page, PRACTICAL, { exact: true });
   await expect(page.getByRole("heading", { name: "Practical Quest" })).toBeVisible();
   const skillPath = new URL(page.url()).pathname;
 
@@ -146,31 +190,26 @@ test("a Practical Quest Completion shows a summary with Continue", async ({ page
   // The same summary as a passed Knowledge Quest.
   await expect(record.getByRole("heading", { name: "Quest completed" })).toBeVisible();
   const xp = TIER_XP[sampleGitBasics.outline.skills.find((s) => s.name === PRACTICAL)!.tier as 1 | 2 | 3];
-  await expect(record.getByText(`XP gained: ${xp}`)).toBeVisible();
-  await expect(record.getByRole("progressbar", { name: "Level progress" })).toBeVisible();
-  await expect(record.getByText(/^Level \d+ · \d+ of \d+ XP to Level \d+$/)).toBeVisible();
+  await expect(record.getByTestId("result-facts")).toHaveText(
+    new RegExp(`^\\+${xp}\\sXP · \\d+ of \\d+ Skills · Level \\d+(, | up)`),
+  );
 
   // The Skills that became Available, each a link to its page.
   const fresh = record.getByTestId("newly-available");
   await expect(fresh.getByRole("link")).toHaveText(UNLOCKED);
   for (const item of await fresh.all()) {
     await expect(item).toContainText("Available");
-    await expect(item.getByRole("link")).toHaveAttribute("href", /\/skills\//);
+    await expect(item.getByRole("link")).toHaveAttribute("href", /\/adventures\/[^/]+\?skill=/);
   }
 
-  const next = record.getByRole("link", { name: "Continue", exact: true });
+  const next = record.getByRole("link", { name: /^Continue: / });
   await expect(next).toBeVisible();
   await expect(next).not.toHaveAttribute("href", skillPath);
   const recommended = await treeNext(page, adventureOf(page));
   await expect(next).toHaveAttribute("href", recommended.href);
-  await expect(record.locator(".summary-next")).toHaveText(recommended.text);
-  // The reason is given only when the recommendation is not one of the unlocked Skills.
-  const unlockedHrefs = await fresh
-    .getByRole("link")
-    .evaluateAll((all) => all.map((a) => a.getAttribute("href")));
-  await expect(record.locator(".summary-why")).toHaveCount(
-    unlockedHrefs.includes(recommended.href) ? 0 : 1,
-  );
+  // No "Recommended next:" line and no paragraph explaining the difference.
+  await expect(record).not.toContainText("Recommended next");
+  await expect(record).not.toContainText("SkillForge recommends");
   await expect(record.getByRole("link", { name: "View Skill Tree" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Attempt history" })).toHaveCount(0);
 
@@ -199,7 +238,7 @@ test("after Loops, the summary, the Skill Tree and the Dashboard name one next s
       [0, 1, 2, 3, 4].map((position) => [position, "verified"]),
     );
     await page.reload();
-    await page.getByRole("link", { name: skillName("loops"), exact: true }).click();
+    await openSkill(page, skillName("loops"), { exact: true });
     await page.getByRole("button", { name: "Mark as done" }).click();
     await page.getByRole("alertdialog").getByRole("button", { name: "Confirm" }).click();
     const record = page.getByTestId("completion-record");
@@ -210,19 +249,28 @@ test("after Loops, the summary, the Skill Tree and the Dashboard name one next s
     await expect(record.getByTestId("newly-available").getByRole("link")).toHaveText([
       skillName("functions"),
     ]);
-    await expect(record.locator(".summary-next")).toHaveText(expected);
-    await expect(record.locator(".summary-why")).toHaveText(
-      "SkillForge recommends the earliest Available Skill in the tree, so foundations come " +
-        "first. You can also open the newly unlocked Skills from their links above.",
-    );
+    await expect(record).not.toContainText("Recommended next");
+    await expect(record).not.toContainText("SkillForge recommends");
     const tree = await treeNext(page, adventureId);
     expect(tree.text).toBe(expected);
-    await expect(record.getByRole("link", { name: "Continue", exact: true })).toHaveAttribute(
-      "href",
-      tree.href,
-    );
+    await expect(
+      record.getByRole("link", { name: `Continue: ${skillName("dicts-and-sets")}`, exact: true }),
+    ).toHaveAttribute("href", tree.href);
     await page.goto("/");
-    await expect(page.locator(`#next-${adventureId}`)).toHaveText(expected);
+    const panel = page.getByTestId("continue-panel");
+    await expect(panel.locator("#continue-next")).toHaveText(expected);
+    // The panel is for this Adventure: its own Continue link points into it.
+    await expect(panel.getByRole("link", { name: /^Continue: / })).toHaveAttribute(
+      "href",
+      new RegExp(`/adventures/${adventureId}\\?`),
+    );
+    // The Skill Tree links to the Skill's page; Home links to the map with that Skill selected.
+    // Both carry the same Skill id.
+    const treeSkillId = tree.href.split("/skills/")[1];
+    expect(treeSkillId).toBeTruthy();
+    await expect(
+      panel.getByRole("link", { name: `Continue: ${skillName("dicts-and-sets")}` }),
+    ).toHaveAttribute("href", `/adventures/${adventureId}?skill=${treeSkillId}`);
   } finally {
     await deleteAdventure(adventureId);
   }
@@ -236,8 +284,8 @@ test("a Completed Knowledge Skill's page shows a Verified summary with Continue"
   await expect(page.getByText("You have already Completed this Skill.")).toBeVisible();
   const record = page.getByTestId("completion-record");
   await expect(record).toContainText("Verified");
-  await expect(record).toContainText(/XP earned: \d+/);
-  await expect(record.getByRole("link", { name: "Continue", exact: true })).toBeVisible();
+  await expect(record).toContainText(/\+\d+ XP/);
+  await expect(record.getByRole("link", { name: /^Continue/ })).toBeVisible();
 });
 
 test("the passing summary has no serious accessibility violations and fits 375px", async ({
@@ -263,13 +311,16 @@ test.describe("with motion", () => {
   test("reward moments animate once, and never loop", async ({ page }) => {
     await startAndPass(page);
     const feedback = page.locator('section[aria-labelledby="feedback-heading"]');
-    const bar = feedback.locator(".level-bar");
-    await expect.poll(async () => (await animation(bar)).name).toBe("bar-grow");
-    expect((await animation(bar)).count).toBe("1");
+    // No pulse: the Skills rows themselves never animate (the map's border emphasis is
+    // one-time, on return); the XP counts up once over 600 ms to its final value.
     const fresh = feedback.getByTestId("newly-available").first();
-    expect((await animation(fresh)).count).toBe("1");
-    const xp = feedback.locator(".xp-reward .xp-gain");
-    expect((await animation(xp)).count).toBe("1");
+    expect((await animation(fresh)).name).toBe("none");
+    const xp = feedback.locator(".xp-reward .xp-count");
+    await page.waitForTimeout(800);
+    const settled = (await xp.innerText()).trim();
+    expect(settled).toMatch(/^[1-9]\d*$/);
+    await page.waitForTimeout(800);
+    await expect(xp).toHaveText(settled);
   });
 });
 
@@ -279,13 +330,15 @@ test.describe("with reduced motion", () => {
   test("reward moments are static", async ({ page }) => {
     await startAndPass(page);
     const feedback = page.locator('section[aria-labelledby="feedback-heading"]');
-    for (const target of [
-      feedback.locator(".level-bar"),
-      feedback.locator(".xp-reward .xp-gain"),
-      feedback.getByTestId("newly-available").first(),
-    ]) {
+    for (const target of [feedback.getByTestId("newly-available").first()]) {
       await expect(target).toBeVisible();
       await expect.poll(async () => (await animation(target)).name).toBe("none");
     }
+    // The XP shows its final value at once.
+    const xp = feedback.locator(".xp-reward .xp-count");
+    const first = (await xp.innerText()).trim();
+    expect(first).toMatch(/^[1-9]\d*$/);
+    await page.waitForTimeout(800);
+    await expect(xp).toHaveText(first);
   });
 });

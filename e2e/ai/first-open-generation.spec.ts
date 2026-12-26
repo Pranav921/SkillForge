@@ -1,5 +1,6 @@
 import { createClient } from "../db";
 import { expect, test } from "@playwright/test";
+import { listRow, openSkill, showList } from "../open-skill";
 
 // This project's server uses the test-only `fixture` AI provider (see
 // playwright.config.ts). Every provider call, including the fixture's, takes one
@@ -33,11 +34,12 @@ test("opening a Skill generates its Lesson and Quest once, then reloads from the
   await form.getByRole("combobox", { name: "Starting Difficulty" }).selectOption("Beginner");
   await form.getByRole("button", { name: "Build my Adventure" }).click();
   await expect(page).toHaveURL(/\/adventures\/[\w-]+$/);
-  await expect(page.getByRole("link", { name: "Skill 1", exact: true })).toBeVisible();
+  await showList(page);
+  await expect(listRow(page, "Skill 1", { exact: true })).toBeVisible();
 
   // The first open generates the Lesson and the Quest together (one AI call).
   const beforeOpen = await providerCalls();
-  await page.getByRole("link", { name: "Skill 1", exact: true }).click();
+  await openSkill(page, "Skill 1", { exact: true });
   await page.waitForURL(/\/skills\//);
   await expect(page.getByRole("heading", { level: 1, name: "Skill 1" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Lesson" })).toBeVisible();

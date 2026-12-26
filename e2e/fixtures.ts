@@ -10,7 +10,7 @@ export const test = base.extend<{ dismissLevelUp: boolean }>({
   page: async ({ page, dismissLevelUp }, provide) => {
     if (dismissLevelUp) {
       await page.addLocatorHandler(page.locator("dialog.level-up[open]"), async (dialog) => {
-        await dialog.getByRole("button", { name: "Close" }).click();
+        await dialog.getByRole("button", { name: "Continue" }).click();
       });
     }
     await provide(page);

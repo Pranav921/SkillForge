@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
+import { TERMS } from "@/lib/terms";
 import { completeSkills } from "../complete-skills";
+import { listRow, openSkill, showList } from "../open-skill";
 
 // This project's server uses the test-only `fixture` AI provider with its test
 // flag (see playwright.config.ts). The Goal text picks the fixture scenario
@@ -29,12 +31,32 @@ test("the form is enabled and comes first when AI is available", async ({ page }
   await expect(
     form.getByText("AI writes the Skills, Lessons and Quests, and it can make factual mistakes."),
   ).toBeVisible();
-  const headings = await page.getByRole("main").getByRole("heading", { level: 2 }).allInnerTexts();
+  const headings = await page
+    .getByRole("main")
+    .locator("h2")
+    .evaluateAll((all) =>
+      all
+        .filter((h) => !h.closest("[data-testid=continue-panel]"))
+        .map((h) => (h as HTMLElement).innerText),
+    );
   // "Your Adventures" is listed only once there is an Adventure.
   expect(headings.filter((h) => h !== "Your Adventures")).toEqual([
     "Build an Adventure from a Goal",
     "Starter Trees",
   ]);
+
+  // The form's one explanation of Starting Difficulty.
+  const trigger = form.getByRole("button", { name: "What is Starting Difficulty?" });
+  await expect(trigger).toHaveCount(1);
+  await trigger.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".term-tip-panel:popover-open")).toHaveText(
+    TERMS["Starting Difficulty"],
+  );
+  await expect(trigger).toHaveAttribute("aria-expanded", "true");
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".term-tip-panel:popover-open")).toHaveCount(0);
+  await expect(trigger).toBeFocused();
 });
 
 test("a Goal needs text and a Starting Difficulty before anything is sent", async ({ page }) => {
@@ -86,7 +108,8 @@ test("generates an Adventure from a Goal", async ({ page }) => {
   await expect(page).toHaveURL(/\/adventures\/[\w-]+$/);
   await expect(page.getByRole("heading", { level: 1, name: goal })).toBeVisible();
   // The fixture outline has a chain of Skills; only the first is Available.
-  await expect(page.getByRole("link", { name: "Skill 1", exact: true })).toBeVisible();
+  await showList(page);
+  await expect(listRow(page, "Skill 1", { exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Boss Quest" })).toBeVisible();
 
   expect(await listedCount(page, goal)).toBe(1);
@@ -102,7 +125,7 @@ test("a generated Adventure's Skill and Boss Quest pages say AI wrote them", asy
     "This content was written by AI and can contain factual mistakes, so check important facts against a trusted source.",
   );
 
-  await page.getByRole("link", { name: "Skill 1", exact: true }).click();
+  await openSkill(page, "Skill 1", { exact: true });
   await expect(page.getByTestId("lesson-body")).toBeVisible();
   await expect(notice).toBeVisible();
 
@@ -197,7 +220,7 @@ test("an Adventure saved just before Cancel appears straight away", async ({ pag
   // Counted by the Adventure pages linked, so a shared database does not matter.
   const hrefs = () =>
     links
-      .getByRole("link", { name: /^Continue / })
+      .locator("a.adv-row-name")
       .evaluateAll((all) => all.map((a) => a.getAttribute("href")));
   const before = await hrefs();
   await form.getByRole("button", { name: "Build my Adventure" }).click();

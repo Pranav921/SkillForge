@@ -83,3 +83,24 @@ export async function completeSkills(
     client.close();
   }
 }
+
+/**
+ * Conquers an Adventure whose Skills are all Completed: records both Boss Quest parts
+ * directly in the browser tests' database.
+ */
+export async function completeBossQuest(adventureId: string, url = "file:./data/e2e.db") {
+  const client = createClient({ url });
+  try {
+    await client.execute("PRAGMA busy_timeout = 10000");
+    await client.batch(
+      ["knowledge", "capstone"].map((part) => ({
+        sql: `INSERT INTO boss_part_completion (id, adventure_id, part, completed_at)
+              VALUES (lower(hex(randomblob(16))), ?, ?, ?)`,
+        args: [adventureId, part, Date.now()],
+      })),
+      "write",
+    );
+  } finally {
+    client.close();
+  }
+}

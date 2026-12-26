@@ -1,6 +1,8 @@
-import { type Page } from "@playwright/test";
+import { type Locator, type Page } from "@playwright/test";
+import { plainText } from "./quiz-text";
 import { deleteAdventure } from "./delete-adventures";
 import { expect, test } from "./fixtures";
+import { listRow, openSkill, showList } from "./open-skill";
 import { startStarterTree } from "./start-starter-tree";
 import { sampleGitBasics } from "@/domain/content/sample-starter-tree";
 
@@ -13,6 +15,11 @@ const QUESTIONS = KNOWLEDGE.quest.questions;
 async function headerXp(page: Page): Promise<number> {
   const text = await page.getByTestId("header-xp").innerText();
   return Number.parseInt(text, 10);
+}
+
+/** Opens a row's "More actions" menu, where Rename and Delete are. */
+async function openMenu(row: Locator) {
+  await row.getByRole("button", { name: /^More actions for / }).click();
 }
 
 test("a name another Adventure has is refused; its own is allowed", async ({ page }) => {
@@ -31,6 +38,7 @@ test("a name another Adventure has is refused; its own is allowed", async ({ pag
       .getByRole("region", { name: "Your Adventures" })
       .locator("li")
       .filter({ has: page.locator(`a[href="${secondPath}"]`) });
+    await openMenu(card);
     await card.getByRole("button", { name: /^Rename / }).click();
     const nameField = card.getByLabel("Adventure name");
     await nameField.fill(`  ${firstName.toUpperCase()}  `);
@@ -53,6 +61,8 @@ test("a name another Adventure has is refused; its own is allowed", async ({ pag
 });
 
 test("rename an Adventure, edit a Skill, cancel then confirm a deletion", async ({ page }) => {
+  // A long journey: slower machines need more than the default.
+  test.setTimeout(120_000);
   const pageErrors: string[] = [];
   page.on("pageerror", (e) => pageErrors.push(e.message));
 
@@ -60,16 +70,16 @@ test("rename an Adventure, edit a Skill, cancel then confirm a deletion", async 
   await page.goto("/");
   await startStarterTree(page, TREE_TITLE);
   const adventureHref = new URL(page.url()).pathname;
-  await page.getByRole("link", { name: SKILL }).click();
+  await openSkill(page, SKILL);
   await expect(page.getByRole("heading", { name: "Knowledge Quest" })).toBeVisible();
   for (const q of QUESTIONS) {
     const correct = q.options.find((o) => o.correct)!;
     await page
-      .getByRole("group", { name: q.text, exact: true })
-      .getByRole("radio", { name: correct.text, exact: true })
+      .getByRole("group", { name: plainText(q.text), exact: true })
+      .getByRole("radio", { name: plainText(correct.text), exact: true })
       .check();
   }
-  await page.getByRole("button", { name: "Submit Attempt" }).click();
+  await page.getByRole("button", { name: "Submit answers" }).click();
   await expect(page.getByRole("heading", { name: "Quest passed" })).toBeVisible();
 
   // Edit the Skill's name and description; nothing else has a control.
@@ -97,10 +107,11 @@ test("rename an Adventure, edit a Skill, cancel then confirm a deletion", async 
   await expect(page.getByTestId("skill-description")).toHaveText("My own description.");
   await expect(editButton).toBeFocused();
   await page.goto(adventureHref);
-  await expect(page.getByRole("link", { name: newSkillName })).toBeVisible();
+  await showList(page);
+  await expect(listRow(page, newSkillName)).toBeVisible();
 
   // An invalid edit is rejected by the server and shown; the name is unchanged.
-  await page.getByRole("link", { name: newSkillName }).click();
+  await openSkill(page, newSkillName);
   await page.getByRole("button", { name: "Edit Skill" }).click();
   await page.getByLabel("Skill name").fill("   ");
   await page.getByRole("button", { name: "Save Skill" }).click();
@@ -118,7 +129,20 @@ test("rename an Adventure, edit a Skill, cancel then confirm a deletion", async 
       .filter({ has: page.locator(`a[href="${adventureHref}"]`) });
   await expect(card()).toContainText("Last played");
 
+  // Rename and Delete sit in the row's menu: closed, they are not reachable.
+  await expect(card().getByRole("button", { name: /^Rename / })).toHaveCount(0);
+  const more = card().getByRole("button", { name: /^More actions for / });
+  await expect(more).toHaveAttribute("aria-expanded", "false");
+  await more.click();
+  await expect(more).toHaveAttribute("aria-expanded", "true");
+  await expect(card().getByRole("button", { name: /^Delete / })).toBeVisible();
+  // Escape closes the menu and keeps focus on its button.
+  await page.keyboard.press("Escape");
+  await expect(more).toHaveAttribute("aria-expanded", "false");
+  await expect(more).toBeFocused();
+
   // An empty or blank name is refused in plain words, next to the field.
+  await openMenu(card());
   await card().getByRole("button", { name: /^Rename / }).click();
   const nameField = card().getByLabel("Adventure name");
   await expect(nameField).toBeFocused();
@@ -140,28 +164,33 @@ test("rename an Adventure, edit a Skill, cancel then confirm a deletion", async 
   await expect(card().getByRole("alert")).toHaveText("Use a name of 80 characters or fewer.");
   await expect(nameField).toHaveValue(longName);
   await card().getByRole("button", { name: "Cancel" }).click();
-  await expect(card().getByRole("button", { name: /^Rename / })).toBeFocused();
+  await expect(card().getByRole("button", { name: /^More actions for / })).toBeFocused();
   // Escape cancels too, and drops what was typed.
+  await openMenu(card());
   await card().getByRole("button", { name: /^Rename / }).click();
   await expect(nameField).toBeFocused();
   await nameField.fill("Not kept");
   await page.keyboard.press("Escape");
   await expect(nameField).toHaveCount(0);
-  await expect(card().getByRole("button", { name: /^Rename / })).toBeFocused();
+  await expect(card().getByRole("button", { name: /^More actions for / })).toBeFocused();
   await expect(card()).not.toContainText("Not kept");
   const newName = `My Git Journey ${Date.now()}`;
+  await openMenu(card());
   await card().getByRole("button", { name: /^Rename / }).click();
   await expect(nameField).toBeFocused();
   await nameField.fill(newName);
   await card().getByRole("button", { name: "Save name" }).click();
   await expect(card().getByRole("link", { name: newName, exact: true })).toBeVisible();
-  await expect(card().getByRole("button", { name: `Rename ${newName}` })).toBeFocused();
+  await expect(
+    card().getByRole("button", { name: `More actions for ${newName}` }),
+  ).toBeFocused();
   await page.reload();
   await expect(card().getByRole("link", { name: newName, exact: true })).toBeVisible();
 
   // Cancelling a deletion deletes nothing.
   const xpBefore = await headerXp(page);
   expect(xpBefore).toBeGreaterThan(0);
+  await openMenu(card());
   await card().getByRole("button", { name: `Delete ${newName}` }).click();
   const dialog = page.getByRole("alertdialog");
   await expect(dialog).toContainText("XP from your total");
@@ -174,8 +203,13 @@ test("rename an Adventure, edit a Skill, cancel then confirm a deletion", async 
   await expect(page.getByRole("alertdialog")).toHaveCount(0);
   await expect(card()).toHaveCount(1);
   expect(await headerXp(page)).toBe(xpBefore);
+  // Focus is back on the row's menu button.
+  await expect(
+    card().getByRole("button", { name: `More actions for ${newName}` }),
+  ).toBeFocused();
 
   // Confirming deletes it and the header XP drops by the stated amount.
+  await openMenu(card());
   await card().getByRole("button", { name: `Delete ${newName}` }).click();
   await page
     .getByRole("alertdialog")

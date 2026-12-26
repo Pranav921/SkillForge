@@ -3,7 +3,11 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadStarterTreeById } from "../starter-trees";
 import { adventure, bossPartCompletion, completion, learner, skill } from "../db/schema";
 import { createTestDatabase, localContext, withLearner, type TestDatabase } from "../test-support";
+import { ENV, type AiLogger } from "../ai/config";
+import { createAiRuntime } from "../ai/runtime";
 import { getAdventure, getDashboard, type AdventureView } from "./adventures";
+import { generateAdventure } from "./generate-adventure";
+import { openSkill, startAttempt, submitAttempt } from "./knowledge-quest";
 import type { UseCaseContext } from "./result";
 import { listStarterTrees, startAdventure } from "./starter-trees";
 
@@ -195,6 +199,62 @@ describe("startAdventure", () => {
   });
 });
 
+describe("getAdventure: the opened flag", () => {
+  const logger: AiLogger = { warn: () => undefined };
+  const openedNames = (v: AdventureView) => v.skills.filter((s) => s.opened).map((s) => s.name);
+
+  it("starts false on a Starter Tree, although its Lessons exist; one Attempt opens only its Skill", async () => {
+    const id = await start();
+    const v = await view(id);
+    expect(v.skills.every((s) => s.opened === false)).toBe(true);
+
+    const target = v.skills.find((s) => s.name === "Repository Basics")!;
+    const started = await startAttempt(ctx, { skillId: target.id });
+    if (!started.ok) throw new Error(started.error.message);
+    const submitted = await submitAttempt(ctx, {
+      skillId: target.id,
+      questVersionId: started.value.questVersionId,
+      shownOrder: started.value.presentation.questions.map((q) => ({
+        questionId: q.id,
+        optionIds: q.options.map((o) => o.id),
+      })),
+      answers: started.value.presentation.questions.map((q) => ({
+        questionId: q.id,
+        optionId: q.options[0].id,
+      })),
+    });
+    expect(submitted.ok).toBe(true);
+
+    expect(openedNames(await view(id))).toEqual(["Repository Basics"]);
+    // Another Learner's Attempts never change this Learner's flags.
+    expect((await view(otherAdventureId, other)).skills.every((s) => !s.opened)).toBe(true);
+  });
+
+  it("in a generated Adventure turns true once the first open writes the Lesson", async () => {
+    const runtime = createAiRuntime({
+      db: t.db,
+      env: { [ENV.provider]: "fixture", [ENV.fixtureFlag]: "1" },
+      logger,
+    });
+    const created = await generateAdventure(
+      ctx,
+      { goal: "Learn chess fixture:valid-tree", startingDifficulty: "Beginner" },
+      { runtime, logger },
+    );
+    if (!created.ok || created.value.status !== "created") throw new Error("Expected created.");
+    const id = created.value.adventureId;
+    const before = await view(id);
+    expect(before.skills.every((s) => s.opened === false)).toBe(true);
+
+    const first = before.skills.find((s) => s.state === "available")!;
+    const opened = await openSkill(ctx, { skillId: first.id, adventureId: id }, { runtime, logger });
+    expect(opened.ok).toBe(true);
+
+    const after = await view(id);
+    expect(after.skills.filter((s) => s.opened).map((s) => s.id)).toEqual([first.id]);
+  });
+});
+
 describe("getAdventure", () => {
   it("returns every Skill with state, Tier, XP, Quest type, Prerequisites and Completion kind", async () => {
     const id = await start();
@@ -314,6 +374,7 @@ describe("getDashboard", () => {
       expect(a).toEqual({
         id: first.value.adventureId,
         name: "Sample: Git Basics",
+        goal: expect.any(String),
         completionPercentage: 18,
         completedSkills: 2,
         skillCount: 10,

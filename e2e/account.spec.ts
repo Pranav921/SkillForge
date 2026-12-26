@@ -50,11 +50,28 @@ test("deleting an account needs the typed word and removes only that person's da
   await page.goto("/account");
   await expect(page.getByTestId("stored-adventures")).toHaveText("1");
   await expect(page.getByTestId("stored-provider")).toHaveText("Test sign-in");
+  const main = page.getByRole("main");
+  await expect(main.getByRole("heading", { level: 2, name: "Appearance" })).toBeVisible();
+  await expect(main.getByRole("heading", { level: 2, name: "Your data" })).toBeVisible();
+  await expect(main.getByRole("heading", { level: 2, name: "Delete account" })).toBeVisible();
+  const appearance = main.getByRole("radiogroup", { name: "Appearance" });
+  await appearance.getByRole("radio", { name: "Dark" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await appearance.getByRole("radio", { name: "System" }).click();
+  await expect(page.locator("html")).not.toHaveAttribute("data-theme", /.+/);
   await expectNoSeriousViolations(page);
 
   await page.getByRole("button", { name: "Delete account", exact: true }).click();
   const dialog = page.getByRole("alertdialog", { name: "Delete your account?" });
   await expect(dialog).toContainText("This is permanent.");
+  // Opened with the mouse, the script-focused Cancel still shows the focus ring.
+  const cancel = dialog.getByRole("button", { name: "Cancel" });
+  await expect(cancel).toBeFocused();
+  const ring = await cancel.evaluate((el) => {
+    const s = getComputedStyle(el);
+    return { style: s.outlineStyle, width: s.outlineWidth };
+  });
+  expect(ring).toEqual({ style: "solid", width: "2px" });
   const confirm = dialog.getByRole("button", { name: "Delete my account" });
   const word = dialog.getByLabel("Type DELETE to confirm");
   await expect(confirm).toBeDisabled();
@@ -65,12 +82,29 @@ test("deleting an account needs the typed word and removes only that person's da
   await expect(dialog).toBeVisible();
   expect(await adventuresOf(`test-gone-${run}`)).toHaveLength(1);
   await expectNoSeriousViolations(page);
+  for (const size of [
+    { width: 1440, height: 900 },
+    { width: 375, height: 800 },
+  ]) {
+    await page.setViewportSize(size);
+    await expect(dialog).toBeVisible();
+    const gap = await dialog.evaluate((el) => {
+      const p = el.querySelector("p.delete-account-text")!;
+      const label = el.querySelector("label")!;
+      const range = document.createRange();
+      range.selectNodeContents(p);
+      const rects = range.getClientRects();
+      const last = rects[rects.length - 1];
+      return label.getBoundingClientRect().top - last.bottom;
+    });
+    expect(gap).toBeGreaterThanOrEqual(12);
+  }
   await word.fill("DELETE");
   await confirm.click();
 
   await expect(page).toHaveURL(/\/\?account=deleted$/);
   // The landing page's example graph has its own loading status.
-  await expect(page.getByRole("status").filter({ hasNotText: "Loading the graph" })).toHaveText(
+  await expect(page.getByRole("status").filter({ hasNotText: "Loading the map" })).toContainText(
     "Your account and learning data have been deleted.",
   );
   await expect(page.locator("header").getByRole("link", { name: "Sign in" })).toBeVisible();
@@ -147,15 +181,16 @@ test("after A signs out, B sees nothing of A's by navigating or going back", asy
   await query("UPDATE adventure SET name = ? WHERE learner_id = ?", secret, `test-first-${run}`);
 
   // A browses by links, so the client router holds these pages.
-  await page.locator("header").getByRole("link", { name: "SkillForge" }).click();
+  const sidebar = page.locator("aside");
+  await sidebar.getByRole("link", { name: "SkillForge" }).click();
   await page.getByRole("link", { name: secret, exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: secret })).toBeVisible();
-  const header = page.locator("header");
-  await header.getByRole("button", { name: /^Account menu/ }).click();
-  await header.getByRole("link", { name: "Account", exact: true }).click();
+  await sidebar.getByRole("button", { name: /^Account menu/ }).click();
+  await sidebar.getByRole("link", { name: "Account", exact: true }).click();
   await expect(page.getByTestId("stored-adventures")).toHaveText("1");
-  await header.getByRole("button", { name: /^Account menu/ }).click();
-  await header.getByRole("button", { name: "Sign out" }).click();
+  await sidebar.getByRole("button", { name: /^Account menu/ }).click();
+  await sidebar.getByRole("button", { name: "Sign out" }).click();
+  const header = page.locator("header");
   await expect(header.getByRole("link", { name: "Sign in" })).toBeVisible();
 
   await header.getByRole("link", { name: "Sign in" }).click();

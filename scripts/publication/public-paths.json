@@ -1,0 +1,150 @@
+{
+  "description": "Classification of every tracked file for the publication sync (docs/adr/0009-one-source-repository-and-content-sync.md). A tracked file must match exactly one of `public` and `private`; otherwise the sync stops. Globs are relative to the repository root: `*` stays inside a directory, `**` crosses directories, a trailing `/` means everything below.",
+  "public": [
+    ".env.example",
+    ".github/**",
+    ".gitignore",
+    "GLOSSARY.md",
+    "LICENSE",
+    "README.md",
+    "compose.yaml",
+    "eslint.config.mjs",
+    "next.config.ts",
+    "package-lock.json",
+    "package.json",
+    "playwright.config.ts",
+    "tsconfig.json",
+    "vercel.json",
+    "vitest.config.mts",
+    "vitest.*.config.mts",
+    "docs/AI_TEST_PLAN.md",
+    "docs/ARCHITECTURE.md",
+    "docs/DEPLOYMENT.md",
+    "docs/LIVE_VERIFICATION_PLAN.md",
+    "docs/REQUIREMENTS.md",
+    "docs/SECURITY.md",
+    "docs/design-system.md",
+    "docs/adr/**",
+    "docs/evaluation-reports/**",
+    "docs/screenshots/**",
+    "e2e/**",
+    "scripts/**",
+    "src/**"
+  ],
+  "private": [
+    ".scratch/**",
+    ".claude/**",
+    "CLAUDE.md",
+    "docs/agents/**",
+    "docs/OWNER_NEXT_STEPS.md",
+    "docs/PORTFOLIO.md",
+    "docs/LEARNING_GUIDE.md",
+    "docs/LEARNING_SOLUTIONS.md",
+    "docs/INTERVIEW_QUESTIONS.md",
+    "docs/PROJECT_CONTEXT.md",
+    "docs/PROJECT_BRIEF.md"
+  ],
+  "allow": [
+    {
+      "file": "scripts/publication/**",
+      "rule": "private-path-reference",
+      "reason": "The sync tool's rules, scan and tests have to name the private paths they classify and look for."
+    },
+    {
+      "file": "src/server/evaluation/evaluation.test.ts",
+      "rule": "private-path-reference",
+      "reference": ".claude/",
+      "reason": "A test of the evaluation command checks that optional internal workflow files are skipped when they are absent."
+    },
+    {
+      "file": "README.md",
+      "rule": "database-url-password",
+      "hosts": ["127.0.0.1"],
+      "reason": "Setup instructions show the local development database URLs; the passwords are the documented local-only defaults."
+    },
+    {
+      "file": ".env.example",
+      "rule": "database-url-password",
+      "hosts": ["127.0.0.1", "localhost"],
+      "reason": "Documents the setting names with the local development defaults; no real value."
+    },
+    {
+      "file": "compose.yaml",
+      "rule": "database-url-password",
+      "hosts": ["127.0.0.1"],
+      "reason": "The local development database service; the password is the documented local-only default."
+    },
+    {
+      "file": ".github/workflows/ci.yml",
+      "rule": "database-url-password",
+      "hosts": ["127.0.0.1"],
+      "reason": "The CI database is a throwaway service container with a local-only password."
+    },
+    {
+      "file": "e2e/reset-db.mjs",
+      "rule": "database-url-password",
+      "hosts": ["127.0.0.1"],
+      "reason": "The default URL of the local test database."
+    },
+    {
+      "file": "src/test-setup/pg-config.ts",
+      "rule": "database-url-password",
+      "hosts": ["127.0.0.1"],
+      "reason": "The default URL of the local test database."
+    },
+    {
+      "file": "scripts/scan-client-secrets.mjs",
+      "rule": "database-url-password",
+      "hosts": ["127.0.0.1"],
+      "reason": "Builds database URLs around sentinel values to prove they never reach client output; nothing connects."
+    },
+    {
+      "file": "src/app/api/health/route.test.ts",
+      "rule": "database-url-password",
+      "hosts": ["127.0.0.1"],
+      "reason": "Test input: a made-up password that must not appear in the response."
+    },
+    {
+      "file": "src/app/demo/demo.test.tsx",
+      "rule": "database-url-password",
+      "hosts": ["127.0.0.1"],
+      "reason": "Test input: an unreachable database URL with a made-up password."
+    },
+    {
+      "file": "src/server/ai/usage-script.test.ts",
+      "rule": "database-url-password",
+      "hosts": ["127.0.0.1"],
+      "reason": "Test input: a made-up password that must not appear in the script's output."
+    },
+    {
+      "file": "src/server/context.test.ts",
+      "rule": "database-url-password",
+      "hosts": ["127.0.0.1"],
+      "reason": "Test input: a made-up password that must not appear in error messages."
+    },
+    {
+      "file": "src/server/db/db-tls.test.ts",
+      "rule": "database-url-password",
+      "hosts": ["127.0.0.1", "localhost", "[::1]", "10.0.0.5", "db.invalid", "localhost.db.invalid", "db.example.com", "${host}", "(none)"],
+      "reason": "Test input: made-up database URLs for connection-setting parsing."
+    },
+    {
+      "file": "src/server/db/pg-migrate.test.ts",
+      "rule": "database-url-password",
+      "hosts": ["127.0.0.1"],
+      "reason": "Test input: a made-up password that must not appear in the migration output."
+    },
+    {
+      "file": "src/server/deployment.test.ts",
+      "rule": "database-url-password",
+      "hosts": ["127.0.0.1", "db.invalid"],
+      "reason": "Test input: made-up database URLs for deployment checks."
+    },
+    {
+      "file": "src/server/runtime-config.test.ts",
+      "rule": "database-url-password",
+      "hosts": ["127.0.0.1", "db.invalid", "pooler.invalid"],
+      "reason": "Test input: made-up database URLs for runtime configuration checks."
+    }
+  ]
+}

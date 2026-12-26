@@ -34,6 +34,27 @@ flowchart TD
 
 XP and Levels are never stored. They are computed from Completions, and a unique constraint allows one Completion per Skill and per Boss Quest part.
 
+## The interface
+
+The Forge design system ([design-system.md](design-system.md), ADR [0008](adr/0008-forge-design-system.md)) is implemented by the tokens and classes in `src/app/globals.css`, with Tailwind utilities for layout. The interface has no data of its own: every screen renders what a use case returns.
+
+| Part | Where | How it works |
+| --- | --- | --- |
+| Theme | `src/app/theme-switch.tsx` | System, Light or Dark. The choice is stored in `localStorage` (`skillforge-theme`), never a cookie, and an inline script in `<head>` sets `data-theme` on `<html>` before the first paint. Every switch on a page reads one shared store, so they never disagree. A unit test (`src/app/design-tokens.test.ts`) checks the tokens' contrast table. |
+| Fonts | `src/app/fonts/` | IBM Plex Sans and Mono, served from the app through `next/font/local`. |
+| Shell | `src/app/shell.tsx`, `src/app/app-shell.tsx` | Signed out: a slim public header and a footer. Signed in: a sidebar with the Adventures and the Level, which collapses to a rail; on phones a top bar and a drawer. The session is read inside `<Suspense>` (`cacheComponents`), behind a skeleton with the same frame, so the page never jumps. |
+| Skill Tree workspace | `src/app/adventures/[adventureId]/` | The page loads the Adventure on the server and hands it to `skill-tree-views.tsx`, which switches between the Map and the List (the List first on phones). `?skill=<id>` selects a Skill and opens the inspector (a side panel on wide screens, a bottom sheet with a backdrop on phones). |
+| Map | `tree/map-canvas.tsx` (React Flow, loaded only when the Map is first shown) | Positions and line routes come from the pure layout in `src/domain/graph-layout.ts`: nodes 280 × 60, the direction chosen from the window's shape, levels reordered by barycentre sweeps (with seeded restarts) to reduce line crossings, and no lines into the Boss Quest, which sits on its own last level. `tree/view-model.ts` turns Skills into nodes and lines without React; `tree/camera.ts` owns the opening view, Fit, Next, zoom and revealing a node; `tree/focus.ts` picks which Skills the opening view frames when the whole tree would be too small to read. |
+| List and inspector | `tree/skill-list.tsx`, `tree/inspector.tsx` | The List is one divided column (46rem at most) that groups Skills with `groupSkills` (`src/domain/skill-path.ts`): Up next (the Recommended next row first, set apart), Locked and Completed, then the Boss Quest. The inspector shows a Skill's state, Prerequisites (`prerequisiteChain`), what it unlocks (`directUnlocks`) and the Lesson action; on phones it is a bottom sheet. |
+| States | `src/app/message.tsx`, `src/app/skeletons.tsx`, `error.tsx`, `global-error.tsx`, `not-found.tsx`, `not-generated.tsx` | One `Message` component for info, warning and error notices (errors are announced as alerts). Skeletons mirror each page's layout. Not found never says whether a resource exists for someone else. |
+| Landing and demo | `src/app/landing.tsx`, `src/app/demo/` | Both show a real Starter Tree's data, read-only, with the same Map and inspector as the app. |
+
+The browser tests drive these parts at 320 to 1440 px in both themes, with axe on every captured state (`e2e/`). `e2e/ui-evidence.spec.ts` captures the named screens that reviews and the README use.
+
+## Publication
+
+This repository is the single source. The public copy receives content, not history: `scripts/publication/sync-public.mjs` copies the files that `scripts/publication/public-paths.json` classifies as public. It refuses to run when a tracked file is unclassified, when the public copy has drifted, or when a file holds a secret or a private reference, and it never pushes. Its tests prove each refusal on temporary repositories. See ADR [0009](adr/0009-one-source-repository-and-content-sync.md).
+
 ## Request flows
 
 ### Sign-in

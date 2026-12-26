@@ -17,7 +17,7 @@ Replace `<ref>` with your Supabase project reference and `<domain>` with your pr
 
 ### 0. Merge to `main`
 
-**Deploying starts from `main`.** GitHub's `main` is still the original single-user release. Merge `public-release` into `main` when you decide to release. Three things depend on the default branch:
+**Deploying starts from `main`.** The first public release merged `public-release` into `main` (2026-12-07), and each later release does the same once its sync is on `public-release`. Three things depend on the default branch:
 
 - Vercel's production branch (Git settings in the Vercel project; it should be `main`).
 - The manual migration workflow's **Run workflow** button: `workflow_dispatch` runs only from a workflow file on the default branch.

@@ -1,3 +1,4 @@
+import AxeBuilder from "@axe-core/playwright";
 import type { Route } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import { startStarterTree } from "./start-starter-tree";
@@ -22,6 +23,12 @@ test("a failed server action shows the error view, and Try again recovers", asyn
       ? route.fulfill({ status: 500, contentType: "text/plain", body: SERVER_DETAIL })
       : route.fallback();
   await page.route("**/*", failActions);
+  const more = card.getByRole("button", { name: /^More actions for / });
+  // Waits for hydration, so the click is not lost.
+  await expect
+    .poll(() => more.evaluate((el) => Object.keys(el).some((k) => k.startsWith("__react"))))
+    .toBe(true);
+  await more.click();
   await card.getByRole("button", { name: /^Rename / }).click();
   await card.getByLabel("Adventure name").fill("Never saved");
   await card.getByRole("button", { name: "Save name" }).click();
@@ -30,19 +37,29 @@ test("a failed server action shows the error view, and Try again recovers", asyn
   const heading = main.getByRole("heading", { level: 1, name: "Something went wrong" });
   await expect(heading).toBeVisible();
   await expect(page).toHaveTitle("Something went wrong · SkillForge");
-  // Inside the root layout, so the header stays.
-  await expect(page.getByTestId("header-xp")).toBeVisible();
-  await expect(main.getByRole("link", { name: "Go to the Dashboard" })).toHaveAttribute(
-    "href",
-    "/",
-  );
+  await expect(main.getByText("This page could not be shown.", { exact: true })).toBeVisible();
+  // Inside the root layout, so the navigation stays.
+  await expect(page.locator("aside").first()).toBeVisible();
+  await expect(main.getByRole("link", { name: "Go to Home" })).toHaveAttribute("href", "/");
   await expect(main).not.toContainText("SQLITE_ERROR");
+  await expect(main).not.toContainText("Error reference");
+
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    const results = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+      .analyze();
+    expect(
+      results.violations.map((v) => `${v.id} (${v.impact}): ${v.nodes.length}`),
+      `axe on the error view, ${colorScheme}`,
+    ).toEqual([]);
+  }
 
   await page.unroute("**/*", failActions);
   await main.getByRole("button", { name: "Try again" }).click();
   await expect(card).toBeVisible();
   await expect(heading).toHaveCount(0);
-  await expect(page).toHaveTitle("Your Adventures · SkillForge");
+  await expect(page).toHaveTitle("Home · SkillForge");
 });
 
 test("an unknown Adventure or route shows the not-found view", async ({ page }) => {
@@ -58,13 +75,29 @@ test("an unknown Adventure or route shows the not-found view", async ({ page }) 
     `${adventureHref}/skills/no-such-skill`,
     "/no-such-page",
   ]) {
-    await page.goto(path);
-    await expect(page.getByRole("heading", { level: 1, name: "Not found" })).toBeVisible();
-    await expect(page).toHaveTitle("Not found · SkillForge");
+    const response = await page.goto(path);
+    // Only an unknown route is decided before the response starts streaming.
+    if (path === "/no-such-page") expect(response?.status(), path).toBe(404);
+    await expect(page.getByRole("heading", { level: 1, name: "Page not found" })).toBeVisible();
+    // An unknown Adventure or Skill keeps the title its page sets.
+    await expect(page).toHaveTitle(/^(Page not found|Not found) · SkillForge$/);
     await expect(page.getByTestId("header-xp")).toBeVisible();
-    const back = page.getByRole("link", { name: "Go to your Adventures" });
+    const back = page.getByRole("link", { name: "Go to Home" });
     await expect(back).toHaveAttribute("href", "/");
     await back.click();
     await expect(page.getByRole("heading", { name: "Your Adventures" })).toBeVisible();
   }
+});
+
+test.describe("signed out", () => {
+  test.use({ storageState: { cookies: [], origins: [] } });
+
+  test("an unknown route offers the demo, with a 404 status", async ({ page }) => {
+    const response = await page.goto("/no-such-page");
+    expect(response?.status()).toBe(404);
+    await expect(page.getByRole("heading", { level: 1, name: "Page not found" })).toBeVisible();
+    const demo = page.getByRole("main").getByRole("link", { name: "Explore the demo" });
+    await expect(demo).toHaveAttribute("href", "/demo");
+    await expect(page.getByRole("main").getByRole("link", { name: "Go to Home" })).toHaveCount(0);
+  });
 });

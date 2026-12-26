@@ -5,7 +5,7 @@ SkillForge turns something a person wants to learn into a game-like tree of Skil
 ## Adventures and trees
 
 **Learner**:
-The person using SkillForge, whose XP and Level span all of their Adventures. A local install has exactly one Learner.
+The person using SkillForge, whose XP and Level span all of their Adventures. Each signed-in account is one Learner.
 _Avoid_: User, player, account
 
 **Adventure**:
@@ -21,8 +21,8 @@ The level the Learner chooses for an Adventure: Beginner, Intermediate or Advanc
 _Avoid_: Difficulty (on its own), level
 
 **Skill Tree**:
-The directed graph of Skills inside one Adventure, connected by Prerequisites.
-_Avoid_: Graph, map, learning path
+The directed graph of Skills inside one Adventure, connected by Prerequisites. The interface shows it in two views, the Map and the List.
+_Avoid_: Graph (on its own), learning path
 
 **Skill**:
 One unit of learning in a Skill Tree, with learning objectives, a Lesson, a Quest and a Tier.

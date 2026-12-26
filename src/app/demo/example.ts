@@ -34,6 +34,7 @@ export function exampleAdventure() {
     prerequisites: s.prerequisites,
     state: states[s.id],
     completionKind: null,
+    opened: false,
   }));
   const [boss] = tree.outline.bossQuests;
   return {

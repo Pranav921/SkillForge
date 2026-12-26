@@ -41,6 +41,8 @@ export async function startAdventureAction(formData: FormData): Promise<void> {
     starterTreeId: String(formData.get("starterTreeId") ?? ""),
   });
   if (!result.ok) throw new Error(result.error.message);
+  // The sidebar lists the Adventures, so the new one must reach it.
+  refresh();
   redirect(`/adventures/${result.value.adventureId}`);
 }
 

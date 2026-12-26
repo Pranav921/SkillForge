@@ -58,6 +58,27 @@ describe("Python Basics Starter Tree", () => {
     }
   });
 
+  it("marks code in every Lesson body and learning objective with backticks", () => {
+    const strip = (text: string) =>
+      text.replace(/```[\s\S]*?```/g, "").replace(/`[^`\n]+`/g, "");
+    const checks = [
+      /\b[a-z_]+\(\)/,
+      /\.py\b/,
+      /\bpython3? (-m|--version|\S+\.py)/,
+      /==/,
+      /!=/,
+      /<=/,
+      />=/,
+      /\+=/,
+    ];
+    for (const s of skills) {
+      const { lesson } = pythonBasics.skills[s.id];
+      for (const text of [lesson.body, ...lesson.learningObjectives, ...s.learningObjectives]) {
+        for (const check of checks) expect(strip(text), `${s.id}: ${check}`).not.toMatch(check);
+      }
+    }
+  });
+
   it("uses Python 3 in code examples (no Python 2 print statements)", () => {
     for (const s of skills) {
       const { body } = pythonBasics.skills[s.id].lesson;

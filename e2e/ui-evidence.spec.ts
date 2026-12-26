@@ -1,61 +1,72 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import AxeBuilder from "@axe-core/playwright";
 import type { Locator, Page } from "@playwright/test";
+import { plainText } from "./quiz-text";
 import { submitTestSignIn } from "./auth-state";
 import { openZoomedBrowser, openZoomedGraph, saveZoomedScreenshot } from "./browser-zoom";
-import { completeSkills } from "./complete-skills";
+import { completeBossQuest, completeSkills } from "./complete-skills";
 import { deleteAdventure, deleteAdventures } from "./delete-adventures";
 import { expect, test } from "./fixtures";
-import {
-  measureCardFit,
-  measureLines,
-  measurePageAndView,
-  measureSkillPositions,
-} from "./graph-measure";
-import { measureLockedMessage } from "./locked-message";
-import { guitarBasics } from "@/domain/content/guitar-starter-tree";
+import { inspectorAction, listRow, openSkill as openSkillFromList, showList } from "./open-skill";
 import { pythonBasics } from "@/domain/content/python-starter-tree";
-import { makeLongNames } from "./long-names";
-import { makeWide } from "./wide-tree";
+import { makeLarge } from "./large-tree";
+import { start, startPython } from "./map-setup";
+import { openMap, problemsFitted, settledMap, type MapView } from "./map-measure";
 import { startStarterTree } from "./start-starter-tree";
 
 // Labelled screen states for the UI review, written by `npm run ui:evidence`:
-// the Skill Tree graph states, then a first-time Learner's journey. This is an
+// the Skill Tree map states, then a first-time Learner's journey. This is an
 // ordinary spec, so `npm run test:e2e` runs it too. The measurements are
 // recorded in the manifest, never asserted.
 const OUT_DIR = path.join(process.cwd(), "ui-evidence");
 const JOURNEY = "e2e/ui-evidence.spec.ts";
-const LOCKED_SKILL = pythonBasics.outline.skills.find((s) => s.id === "variables-types")!;
+/** The states the Skill Tree map journey saves; its manifest entries are replaced each run. */
+const MAP_STATE = /^((py|chess|guitar|large|long|map)-|demo-\d+-opened)/;
 
-/** The states saved as screenshots. The manifest has further entries without one. */
-const STATES = [
-  "py-fresh-1440-opened",
+/**
+ * The captures run in the dark theme, so they pair with the earlier "before" captures.
+ * These states get a twin in the light theme, named `<state>-light`.
+ */
+const LIGHT_TWINS = new Set([
   "py-progress-1440-opened",
-  "py-progress-1440-fs-entered",
-  "py-progress-1440-fs-whole-tree",
-  "chess-fresh-1440-opened",
-  "chess-fresh-1440-fs-entered",
-  "chess-fresh-1440-whole-tree",
-  "guitar-progress-1440-opened",
-  "py-progress-375-opened",
-  "chess-fresh-1440-hover",
-  "py-progress-z100-opened",
-  "py-progress-z125-opened",
-] as const;
+  "dashboard-returning-1440",
+  "tree-list-in-progress-1440",
+  "skill-top-1440",
+  "skill-lesson-code-1440",
+  "skill-top-375",
+  "quiz-failed-1440",
+  "quiz-passed-1440",
+  "practical-top-1440",
+  "practical-done-1440",
+  "boss-top-1440",
+  "landing-hero",
+]);
 
-/** Python Basics with three Verified Skills, opened at real browser zoom. */
-const SMALL = { width: 1280, height: 680 };
-const ZOOM_STATES = [
-  { state: "py-progress-z80-opened", zoom: 0.8, windowSize: { width: 1440, height: 900 } },
-  { state: "py-progress-z90-opened", zoom: 0.9, windowSize: { width: 1440, height: 900 } },
-  { state: "py-progress-z100-opened", zoom: 1, windowSize: { width: 1440, height: 900 } },
-  { state: "py-progress-z110-opened", zoom: 1.1, windowSize: { width: 1440, height: 900 } },
-  { state: "py-progress-z125-opened", zoom: 1.25, windowSize: { width: 1440, height: 900 } },
-  { state: "py-progress-small-z125-opened", zoom: 1.25, windowSize: SMALL },
-];
+/** Saves the page now in the light theme (system preference), then returns to dark. */
+async function saveLightTwin(
+  page: Page,
+  state: string,
+  entry: Record<string, unknown>,
+  captures: object[],
+  fullPage = false,
+) {
+  if (!LIGHT_TWINS.has(state)) return;
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.waitForTimeout(300);
+  const file = `${state}-light.png`;
+  await page.screenshot({ path: path.join(OUT_DIR, file), animations: "disabled", fullPage });
+  captures.push({
+    ...entry,
+    file,
+    state: `${state}-light`,
+    label: `${String(entry.label)} (light theme)`,
+  });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.waitForTimeout(100);
+}
 
 const DESKTOP = { width: 1440, height: 900 };
-const LARGE = { width: 1920, height: 1080 };
 const PHONE = { width: 375, height: 800 };
 
 /** Waits until the page has loaded its scripts and has stopped changing size. */
@@ -75,644 +86,447 @@ async function settle(page: Page, stable?: Locator) {
   }
 }
 
-/** True when the graph fills the window (a fixed overlay, or the browser's full screen). */
-function isFullScreen(page: Page) {
-  return page.getByTestId("skill-graph").evaluate((el) => {
-    for (let e: Element | null = el; e; e = e.parentElement) {
-      if (getComputedStyle(e).position === "fixed") return true;
-    }
-    return document.fullscreenElement !== null;
-  });
-}
-
-/** What a screenshot of the graph can't show, read from the page as it is now. */
-async function measure(page: Page, fullScreenControl: Locator) {
-  const fullScreen = await isFullScreen(page);
-  const snapshot = await fullScreenControl.ariaSnapshot();
-  const fromPage = await page.getByTestId("skill-graph").evaluate((canvas, fullScreen) => {
-    /** Ignores sub-pixel rounding at an edge. */
-    const SLACK = 0.5;
-    const round = (n: number) => Math.round(n * 10) / 10;
-    const c = canvas.getBoundingClientRect();
-    const nodes = [
-      ...canvas.querySelectorAll('[data-testid^="skill-node-"], [data-testid="boss-node"]'),
-    ].map((el) => {
-      const boss = el.getAttribute("data-testid") === "boss-node";
-      return {
-        id: el.closest(".react-flow__node")!.getAttribute("data-id")!,
-        name: boss ? "Boss Quest" : el.querySelector(".skill-node-name")!.textContent!.trim(),
-        box: el.getBoundingClientRect(),
-      };
-    });
-    const inside = (r: DOMRect) =>
-      r.left >= c.left - SLACK &&
-      r.top >= c.top - SLACK &&
-      r.right <= c.right + SLACK &&
-      r.bottom <= c.bottom + SLACK;
-    const intersects = (a: DOMRect, b: DOMRect) =>
-      a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-    const visible = nodes.filter((n) => intersects(n.box, c));
-    const cut = (isCut: (r: DOMRect) => boolean) =>
-      visible.filter((n) => isCut(n.box)).map((n) => n.name);
-
-    const zoom = new DOMMatrix(
-      getComputedStyle(canvas.querySelector(".react-flow__viewport")!).transform,
-    ).a;
-    const nameSizes = [
-      ...canvas.querySelectorAll('[data-testid^="skill-node-"] .skill-node-name'),
-    ].map((el) => parseFloat(getComputedStyle(el).fontSize));
-
-    const controls = document.querySelector('[role="group"][aria-label="Graph view controls"]');
-    // In full screen the legend sits in a block with the Adventure name and progress.
-    const legend =
-      document.querySelector(".graph-where") ?? document.querySelector('[aria-label="Legend"]');
-    const covers = [controls, legend].flatMap((el) => (el ? [el.getBoundingClientRect()] : []));
-    const controlRows = [
-      ...new Set(
-        [...(controls?.querySelectorAll("button, a[href]") ?? [])]
-          .map((el) => el.getBoundingClientRect())
-          .filter((r) => r.height > 0)
-          .map((r) => Math.round(r.top + r.height / 2)),
-      ),
-    ].sort((a, b) => a - b);
-    const toggle = document.querySelector('[role="group"][aria-label="Skill Tree view"]');
-
-    // Lines: their direction, their widths, and the Skills they run behind.
-    const byId = new Map(nodes.map((n) => [n.id, n]));
-    let below = 0;
-    let rightOf = 0;
-    const behind = new Set<string>();
-    const strokeWidths = new Set<number>();
-    for (const edge of canvas.querySelectorAll(
-      '[data-testid^="rf__edge-prereq:"], [data-testid^="rf__edge-boss:"]',
-    )) {
-      const [kind, fromId, toId] = edge
-        .getAttribute("data-testid")!
-        .replace("rf__edge-", "")
-        .split(":");
-      const from = byId.get(fromId)!;
-      const to = kind === "boss" ? nodes.find((n) => n.name === "Boss Quest")! : byId.get(toId)!;
-      if (kind === "prereq") {
-        if (to.box.top >= from.box.bottom - SLACK) below++;
-        if (to.box.left >= from.box.right - SLACK) rightOf++;
-      }
-      const line = edge.querySelector<SVGPathElement>(".react-flow__edge-path")!;
-      strokeWidths.add(parseFloat(getComputedStyle(line).strokeWidth));
-      const length = line.getTotalLength();
-      const matrix = line.getScreenCTM()!;
-      // At least 50 points, and no more than about 4 path units apart.
-      const steps = Math.max(50, Math.ceil(length / 4));
-      for (let i = 0; i <= steps; i++) {
-        const p = line.getPointAtLength((length * i) / steps).matrixTransform(matrix);
-        for (const n of nodes) {
-          if (n === from || n === to) continue;
-          const r = n.box;
-          if (p.x > r.left && p.x < r.right && p.y > r.top && p.y < r.bottom) {
-            behind.add(`${from.name} → ${to.name} passes behind ${n.name}`);
-          }
-        }
-      }
-    }
-
-    /** The share of the canvas, in %, from the first to the last visible part of a node. */
-    const used = (start: "left" | "top", end: "right" | "bottom", size: number) => {
-      if (visible.length === 0) return 0;
-      const from = Math.max(c[start], Math.min(...visible.map((n) => n.box[start])));
-      const to = Math.min(c[end], Math.max(...visible.map((n) => n.box[end])));
-      return round(((to - from) / size) * 100);
-    };
-
-    return {
-      canvasPx: { width: round(c.width), height: round(c.height) },
-      layoutDirection: rightOf > below ? "left-to-right" : "top-to-bottom",
-      zoom: Math.round(zoom * 1000) / 1000,
-      nameScreenPx: round(Math.min(...nameSizes) * zoom),
-      nodes: nodes.length,
-      nodesFullyVisible: nodes.filter((n) => inside(n.box)).length,
-      nodesCutAtTop: cut((r) => r.top < c.top - SLACK),
-      nodesCutAtLeft: cut((r) => r.left < c.left - SLACK),
-      nodesCutAtRight: cut((r) => r.right > c.right + SLACK),
-      nodesCutAtBottom: cut((r) => r.bottom > c.bottom + SLACK),
-      firstRowTopPx: visible.length
-        ? round(Math.min(...visible.map((n) => n.box.top)) - c.top)
-        : null,
-      // Only the part of a node inside the canvas can be under a control.
-      nodesUnderControls: visible
-        .filter(({ box }) => {
-          const left = Math.max(box.left, c.left);
-          const top = Math.max(box.top, c.top);
-          const shown = new DOMRect(
-            left,
-            top,
-            Math.min(box.right, c.right) - left,
-            Math.min(box.bottom, c.bottom) - top,
-          );
-          return covers.some((r) => intersects(shown, r));
-        })
-        .map((n) => n.name),
-      // Where the page view is scrolled to (full screen doesn't depend on it).
-      scrollY: fullScreen ? null : round(window.scrollY),
-      canvasTopInWindowPx: fullScreen ? null : round(c.top),
-      wholeTreePaddingPx: nodes.every((n) => inside(n.box))
-        ? round(
-            Math.min(
-              ...nodes.flatMap(({ box: r }) => [
-                r.left - c.left,
-                r.top - c.top,
-                c.right - r.right,
-                c.bottom - r.bottom,
-              ]),
-            ),
-          )
-        : null,
-      widthUsedPct: used("left", "right", c.width),
-      heightUsedPct: used("top", "bottom", c.height),
-      linesBehindUnrelatedSkills: [...behind],
-      lineStrokeWidths: [...strokeWidths].sort((a, b) => a - b),
-      controlsHeightPx: controls ? round(controls.getBoundingClientRect().height) : null,
-      controlRows,
-      legendHeightPx: legend ? round(legend.getBoundingClientRect().height) : null,
-      headerAboveCanvasPx:
-        fullScreen || !toggle ? null : round(c.top - toggle.getBoundingClientRect().bottom),
-    };
-  }, fullScreen);
-  return { ...fromPage, fullScreenControlName: /"(.*)"/.exec(snapshot)?.[1] ?? null };
-}
-
-/** The measurements every manifest entry carries, beside `measurements`. */
-async function measureGraph(page: Page) {
-  return {
-    cardFit: await measureCardFit(page),
-    pageAndView: await measurePageAndView(page),
-    lines: await measureLines(page),
-  };
-}
-
-test("saves labelled Skill Tree graph states for the UI review", async ({ page }) => {
-  // The zoomed states each start their own browser.
+/** The Skill Tree map's states (ticket 04), each saved as `<state>.png`. */
+test("saves the Skill Tree map states for the UI review", async ({ page }) => {
   test.setTimeout(420_000);
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  rmSync(OUT_DIR, { recursive: true, force: true });
   mkdirSync(OUT_DIR, { recursive: true });
+  await page.emulateMedia({ reducedMotion: "reduce", colorScheme: "dark" });
   await page.setViewportSize(DESKTOP);
 
-  const graph = page.getByTestId("skill-graph");
-  const nodes = graph.locator('[data-testid^="skill-node-"]');
-  // Matches "Full screen" and "Exit full screen".
-  const fullScreenControl = page.getByRole("button", { name: /full screen/i });
+  /** The map's measurements per state, written beside the manifest. */
+  const records: Record<string, object> = {};
+  /** One manifest entry per capture of this journey. */
   const captures: object[] = [];
 
-  /** Starts a new Adventure and returns its Skill Tree URL. */
-  async function startAdventure(title: string) {
-    await page.goto("/");
-    return startStarterTree(page, title);
+  /** What the screenshot shows: every node cut by a canvas edge, and under a control. */
+  function recordOf(view: MapView, lit: string[] = []) {
+    const { outside, underControls } = problemsFitted(view);
+    const under = view.nodes.filter((n) => n.highlighted).map((n) => n.name);
+    return {
+      zoom: view.zoom,
+      nodesCutByCanvasEdge: outside,
+      nodesUnderControls: underControls,
+      highlighted: [...new Set([...under, ...lit])],
+    };
   }
 
-  const adventureId = (url: string) => new URL(url).pathname.split("/").pop()!;
-
-  async function openSkill(treeUrl: string, tree: typeof pythonBasics, skillId: string) {
-    await page.goto(treeUrl);
-    const { name } = tree.outline.skills.find((s) => s.id === skillId)!;
-    await page.getByRole("link", { name, exact: true }).click();
-  }
-
-  /** Completes a Skill by passing its Knowledge Quest. */
-  async function passQuest(treeUrl: string, tree: typeof pythonBasics, skillId: string) {
-    const { quest } = tree.skills[skillId];
-    if (quest.type !== "knowledge") throw new Error("Expected a Knowledge Quest.");
-    await openSkill(treeUrl, tree, skillId);
-    await expect(page.getByRole("heading", { name: "Knowledge Quest" })).toBeVisible();
-    for (const q of quest.questions) {
-      const correct = q.options.find((o) => o.correct)!;
-      await page
-        .getByRole("group", { name: q.text, exact: true })
-        .getByRole("radio", { name: correct.text, exact: true })
-        .check();
-    }
-    await page.getByRole("button", { name: "Submit Attempt" }).click();
-    await expect(page.getByRole("heading", { name: "Quest passed" })).toBeVisible();
-  }
-
-  /** Completes a Skill by marking its Practical Quest as done. */
-  async function markAsDone(treeUrl: string, tree: typeof pythonBasics, skillId: string) {
-    await openSkill(treeUrl, tree, skillId);
-    await expect(page.getByRole("heading", { name: "Practical Quest" })).toBeVisible();
-    await page.getByRole("button", { name: "Mark as done" }).click();
-    await page.getByRole("alertdialog").getByRole("button", { name: "Confirm" }).click();
-    await expect(page.getByTestId("completion-record")).toContainText("Self-reported");
-  }
-
-  async function openGraph() {
-    await settle(page);
-    await page.getByRole("button", { name: "Graph view" }).click();
-    await expect(graph).toBeVisible();
-    await expect(nodes.first()).toBeVisible();
-    // Shown once the cards are measured and the first view is applied.
-    await expect(graph).not.toHaveClass(/skill-graph-pending/);
-  }
-
-  /** Puts the window back at the top of the page. */
-  async function scrollPageToTop() {
-    await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
-  }
-
-  /** Opens the graph, with the page at its top. */
-  async function openGraphAtTop() {
-    await openGraph();
-    await scrollPageToTop();
-    await settle(page, nodes.first());
-  }
-
-  /** Clicks "Show whole tree", which scrolls the whole canvas into the window. */
-  async function showWholeTreeInPage() {
-    await page.getByRole("button", { name: "Show whole tree" }).click();
-    await expect
-      .poll(async () => {
-        const box = (await graph.boundingBox())!;
-        return box.y >= -1 && box.y + box.height <= page.viewportSize()!.height + 1;
-      })
-      .toBe(true);
-  }
-
-  /** Clicks "Zoom in" until the zoom stops growing. */
-  async function zoomInFully() {
-    const zoom = () =>
-      graph.evaluate((canvas) => {
-        const viewport = canvas.querySelector(".react-flow__viewport")!;
-        return new DOMMatrix(getComputedStyle(viewport).transform).a;
-      });
-    let last = 0;
-    // Bounded, so a zoom with no limit can't keep the journey running.
-    for (let clicks = 0; clicks < 30 && (await zoom()) > last + 0.001; clicks++) {
-      last = await zoom();
-      await page.getByRole("button", { name: "Zoom in" }).click();
-      await settle(page, nodes.first());
-    }
-  }
-
-  /** Scrolls the page so the List view/Graph view toggle is at the top of the window. */
-  async function scrollToggleToTop() {
-    await page
-      .getByRole("group", { name: "Skill Tree view" })
-      .evaluate((el) => el.scrollIntoView({ block: "start" }));
-  }
-
-  async function enterFullScreen() {
-    await fullScreenControl.click();
-    await expect.poll(() => isFullScreen(page)).toBe(true);
-  }
-
-  async function leaveFullScreen() {
-    await page.keyboard.press("Escape");
-    await expect.poll(() => isFullScreen(page)).toBe(false);
+  /** The names of the Skills joined to the lit Skill by a highlighted line. */
+  function litNeighbours() {
+    return page.evaluate(() => {
+      const ids = new Set<string>();
+      for (const line of document.querySelectorAll(".edge-highlight")) {
+        const edge = line.closest('[data-testid^="rf__edge-"]');
+        if (!edge) continue;
+        const [, ...ends] = edge.getAttribute("data-testid")!.replace("rf__edge-", "").split(":");
+        for (const id of ends) ids.add(id);
+      }
+      return [...document.querySelectorAll(".react-flow__node")]
+        .filter((n) => ids.has(n.getAttribute("data-id") ?? ""))
+        .map((n) => n.querySelector(".skill-node-name")?.textContent?.trim() ?? "")
+        .filter((name) => name !== "");
+    });
   }
 
   /**
-   * Moves the pointer off the cards after a click, so only the hover state shows a
-   * highlight.
+   * Saves the map as it is now in one colour scheme, then returns to dark, with its
+   * manifest entry. `label` says what the screenshot shows; the size and theme follow it.
    */
-  async function restPointer(state: string) {
-    if (state !== "chess-fresh-1440-hover") await page.mouse.move(1, 1);
-  }
-
-  /** A manifest entry for the page as it is now, without a screenshot. */
-  async function describeState(state: string, label: string, action: string) {
-    await restPointer(state);
-    await settle(page, nodes.first());
+  async function shot(
+    state: string,
+    label: string,
+    action: string,
+    scheme: "dark" | "light" = "dark",
+    lit: string[] = [],
+  ) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.waitForTimeout(300);
+    const view = await settledMap(page);
     const { width, height } = page.viewportSize()!;
-    return {
-      file: null as string | null,
+    await page.screenshot({ path: path.join(OUT_DIR, `${state}.png`), animations: "disabled" });
+    const measurements = recordOf(view, lit);
+    // Every captured state: no visible part of a node lies under the toolbar or a cover.
+    expect(measurements.nodesUnderControls, `under controls, ${state}`).toEqual([]);
+    records[state] = measurements;
+    captures.push({
+      file: `${state}.png`,
       state,
-      label: `${label}, ${width}×${height}`,
+      label: `${label}, ${width}×${height}${scheme === "light" ? " (light theme)" : ""}`,
       viewport: `${width}x${height}`,
       journey: JOURNEY,
       action,
-      measurements: await measure(page, fullScreenControl),
-      ...(await measureGraph(page)),
-    };
+      measurements,
+    });
+    await page.emulateMedia({ colorScheme: "dark" });
   }
 
-  /** A manifest entry with a screenshot, and every Skill's position when asked for. */
+  const python = await startPython(page);
+  await openMap(page, python.url);
+  await shot(
+    "py-progress-1440-opened",
+    "Python Basics map just opened, three Skills Completed",
+    "Opened the Python Basics map",
+  );
+  await shot(
+    "py-progress-1440-opened-light",
+    "Python Basics map just opened, three Skills Completed",
+    "Opened the Python Basics map",
+    "light",
+  );
+
+  await page.keyboard.press("?");
+  await expect(page.getByRole("dialog", { name: "Keyboard shortcuts" })).toBeVisible();
+  await shot(
+    "map-shortcuts-open-1440",
+    "Python Basics map with the keyboard shortcuts dialog open",
+    'Pressed "?" on the Python Basics map',
+  );
+
+  const chess = await start(page, "Chess Basics");
+  await openMap(page, chess.url);
+  await shot(
+    "chess-fresh-1440-opened",
+    "Chess Basics map just opened, nothing Completed",
+    "Opened the Chess Basics map",
+  );
+  // Hover only after the camera has settled, so the pointer lands on the named node.
+  await settledMap(page);
+  const pieces = page
+    .locator('[data-testid^="skill-node-"]')
+    .filter({ has: page.locator(".skill-node-name", { hasText: /^How the Pieces Move$/ }) });
+  await pieces.hover();
+  await expect(page.locator(".edge-highlight").first()).toBeAttached();
+  await shot(
+    "chess-fresh-1440-hover",
+    'Chess Basics with the pointer on "How the Pieces Move", its connected Skills highlighted',
+    'Hovered "How the Pieces Move" after the map settled',
+    "dark",
+    await litNeighbours(),
+  );
+
+  const guitar = await start(page, "Guitar Basics");
+  await completeSkills(guitar.id, [
+    [0, "verified"],
+    [1, "self_reported"],
+  ]);
+  await openMap(page, guitar.url);
+  await shot(
+    "guitar-progress-1440-opened",
+    "Guitar Basics map just opened, one Verified and one Self-reported Completion",
+    "Opened the Guitar Basics map",
+  );
+
+  const large = await start(page, "Python Basics");
+  await makeLarge(large.id);
+  await openMap(page, large.url);
+  await shot(
+    "large-15-1440-opened",
+    "Python Basics map with 15 Skills just opened, nothing Completed",
+    "Opened the Python Basics map, grown to 15 Skills",
+  );
+  await page.keyboard.press("n");
+  await shot(
+    "large-15-1440-after-next",
+    "Python Basics map with 15 Skills after pressing N, nothing Completed",
+    'Pressed "N" on the map',
+    "light",
+  );
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await openMap(page, large.url);
+  await shot(
+    "large-15-1024-opened",
+    "Python Basics map with 15 Skills just opened, nothing Completed",
+    "Resized the window, then opened the Python Basics map",
+  );
+  await page.setViewportSize(DESKTOP);
+
+  const zoomed = await openZoomedBrowser(1.25, DESKTOP, test.info().project.use.baseURL!);
+  try {
+    await openZoomedGraph(zoomed.page, python.url);
+    const zoomedView = await settledMap(zoomed.page);
+    await saveZoomedScreenshot(zoomed.page, path.join(OUT_DIR, "py-progress-z125-opened.png"));
+    const measurements = recordOf(zoomedView);
+    records["py-progress-z125-opened"] = measurements;
+    captures.push({
+      file: "py-progress-z125-opened.png",
+      state: "py-progress-z125-opened",
+      label: "Python Basics map just opened at 125% browser zoom, three Skills Completed, 1440×900 window",
+      viewport: `${zoomed.cssViewport.width}x${zoomed.cssViewport.height}`,
+      journey: JOURNEY,
+      action: "Opened the Python Basics map at 125% browser zoom",
+      windowSize: DESKTOP,
+      browserZoom: 1.25,
+      measurements,
+    });
+  } finally {
+    await zoomed.close();
+  }
+
+  // The signed-out demo: the whole map and its toolbar inside the window.
+  const anonymous = await page.context().browser()!.newContext({
+    baseURL: test.info().project.use.baseURL!,
+    storageState: { cookies: [], origins: [] },
+  });
+  try {
+    for (const [state, size, scheme] of [
+      ["demo-1440-opened", DESKTOP, "dark"],
+      ["demo-1024-opened-light", { width: 1024, height: 768 }, "light"],
+    ] as const) {
+      const demo = await anonymous.newPage();
+      await demo.setViewportSize(size);
+      await demo.emulateMedia({ reducedMotion: "reduce", colorScheme: scheme });
+      await demo.goto("/demo");
+      await settle(demo);
+      await expect(demo.getByTestId("skill-graph")).not.toHaveClass(/skill-graph-pending/);
+      await demo.mouse.move(1, 1);
+      const view = await settledMap(demo);
+      await demo.screenshot({ path: path.join(OUT_DIR, `${state}.png`), animations: "disabled" });
+      const measurements = {
+        ...recordOf(view),
+        canvasBottom: view.canvas.bottom,
+        toolbarBottom: view.toolbar.bottom,
+        windowHeight: view.window.height,
+      };
+      records[state] = measurements;
+      captures.push({
+        file: `${state}.png`,
+        state,
+        label: `Signed-out demo map just opened, ${size.width}×${size.height}${scheme === "light" ? " (light theme)" : ""}`,
+        viewport: `${size.width}x${size.height}`,
+        journey: JOURNEY,
+        action: "Opened /demo signed out",
+        measurements,
+      });
+      await demo.close();
+    }
+  } finally {
+    await anonymous.close();
+  }
+
+  writeFileSync(path.join(OUT_DIR, "map-records.json"), JSON.stringify(records, null, 2));
+  // The map's entries are replaced by this run's: earlier map entries (the retired
+  // journey's included) are dropped. The other journeys' entries are kept.
+  const manifest = path.join(OUT_DIR, "manifest.json");
+  const earlier: { state: string }[] = existsSync(manifest)
+    ? JSON.parse(readFileSync(manifest, "utf8")).captures
+    : [];
+  const kept = earlier.filter((c) => !MAP_STATE.test(c.state));
+  writeFileSync(manifest, `${JSON.stringify({ captures: [...kept, ...captures] }, null, 2)}\n`);
+});
+
+/** The inspector, selection and phone states (ticket 05); their manifest entries are replaced. */
+const SELECTION_STATES = [
+  "py-progress-1440-selected-next",
+  "py-progress-1440-selected-next-light",
+  "py-1440-locked-message",
+  "guitar-progress-1440-selected-completed",
+  "boss-selected-1440",
+  "large-15-1440-selected-deep",
+  "py-progress-375-opened",
+  "py-progress-375-sheet",
+  "py-progress-375-map",
+  "py-progress-320-map",
+  "tree-list-in-progress-1440",
+  "tree-list-in-progress-1440-light",
+] as const;
+
+test("saves the inspector, selection and phone states for the UI review", async ({ page }) => {
+  test.setTimeout(300_000);
+  mkdirSync(OUT_DIR, { recursive: true });
+  await page.emulateMedia({ reducedMotion: "reduce", colorScheme: "dark" });
+  await page.setViewportSize(DESKTOP);
+  const captures: object[] = [];
+
   async function capture(
-    state: (typeof STATES)[number],
+    state: (typeof SELECTION_STATES)[number],
     label: string,
     action: string,
-    withPositions = false,
+    scheme: "dark" | "light" = "dark",
   ) {
-    await restPointer(state);
-    await settle(page, nodes.first());
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.waitForTimeout(300);
+    await page.mouse.move(1, 1);
     const file = `${state}.png`;
     await page.screenshot({ path: path.join(OUT_DIR, file), animations: "disabled" });
+    const { width, height } = page.viewportSize()!;
+    const inspector = page.getByTestId("inspector");
     captures.push({
-      ...(await describeState(state, label, action)),
       file,
-      ...(withPositions && { skillPositions: await measureSkillPositions(page) }),
+      state,
+      label: `${label}, ${width}×${height}${scheme === "light" ? " (light theme)" : ""}`,
+      viewport: `${width}x${height}`,
+      journey: JOURNEY,
+      action,
+      measurements: {
+        ...(await measureScreen(page)),
+        inspectorBox: (await inspector.count()) ? await inspector.boundingBox() : null,
+      },
     });
+    await page.emulateMedia({ colorScheme: "dark" });
   }
 
-  // A new Python Basics Adventure, with nothing Completed.
-  await startAdventure("Python Basics");
-  await openGraphAtTop();
+  const python = await startPython(page);
+  await openMap(page, python.url);
+  await page.locator(".skill-node-recommended").getByRole("button").click();
+  await expect(page.getByTestId("inspector").getByRole("link", { name: "Start Lesson" })).toBeVisible();
+  await settledMap(page);
   await capture(
-    "py-fresh-1440-opened",
-    "Python Basics graph just opened, nothing Completed",
-    'Clicked "Graph view" with the page at its top',
+    "py-progress-1440-selected-next",
+    "Python Basics map, the Recommended next Skill selected",
+    "Clicked the Recommended next Skill",
+  );
+  await capture(
+    "py-progress-1440-selected-next-light",
+    "Python Basics map, the Recommended next Skill selected",
+    "Clicked the Recommended next Skill",
+    "light",
   );
 
-  // The Locked Skill message, while the Skill is still Locked: recorded as
-  // measurements only, with no screenshot.
-  await scrollToggleToTop();
-  await settle(page, nodes.first());
-  await graph.getByRole("button", { name: new RegExp(`^${LOCKED_SKILL.name},`) }).click();
-  const message = page.getByTestId("locked-prerequisites");
-  await expect(message).toBeVisible();
-  await settle(page, message);
-  const locked = await measureLockedMessage(page, LOCKED_SKILL.name);
-  const visibility =
-    locked.insideWindow && locked.insideCanvas ? "Fully visible" : "Not fully visible";
-  const clearance =
-    locked.covers.length === 0
-      ? "clear of the chosen node, controls and legend"
-      : `covers: ${locked.covers.join(", ")}`;
-  captures.push({
-    file: null,
-    state: "py-1440-locked-message",
-    label: `Python Basics Locked Skill message in the page, ${DESKTOP.width}×${DESKTOP.height}`,
-    viewport: `${DESKTOP.width}x${DESKTOP.height}`,
-    journey: JOURNEY,
-    action: `With the view toggle at the top of the window, chose the Locked "${LOCKED_SKILL.name}"`,
-    measurements: locked,
-    result: `${visibility} inside the window and canvas; ${clearance}.`,
-    ...(await measureGraph(page)),
-  });
-
-  // A second Python Basics Adventure, with its first three Skills Completed.
-  const progressUrl = await startAdventure("Python Basics");
-  for (const skillId of ["running-python", "variables-types", "strings"]) {
-    await passQuest(progressUrl, pythonBasics, skillId);
-  }
-  await page.goto(progressUrl);
-  await openGraphAtTop();
+  await page
+    .locator('[data-testid^="skill-node-"]', { hasText: "Locked" })
+    .first()
+    .getByRole("button")
+    .click();
+  await expect(page.getByTestId("inspector").getByRole("region", { name: "Needs" })).toBeVisible();
+  await settledMap(page);
   await capture(
-    "py-progress-1440-opened",
-    "Python Basics graph just opened, three Skills Completed",
-    'Clicked "Graph view" with the page at its top',
-  );
-  await page.keyboard.press("Tab");
-  await graph.getByRole("link", { name: /^Working with Strings,/ }).focus();
-  await page.keyboard.press("Tab");
-  await expect(graph.getByRole("link", { name: /^Making Decisions,/ })).toBeFocused();
-  captures.push(
-    await describeState(
-      "py-progress-1440-focus",
-      'Python Basics with keyboard focus on "Making Decisions"',
-      'Focused "Working with Strings", then pressed Tab',
-    ),
-  );
-  // Back to the opened view, with nothing focused.
-  await page.reload();
-  await openGraphAtTop();
-  const scrollYBeforeEntering = await page.evaluate(() => window.scrollY);
-  await enterFullScreen();
-  await capture(
-    "py-progress-1440-fs-entered",
-    "Python Basics graph immediately after entering full screen",
-    "Clicked the full-screen control",
-    true,
-  );
-  await page.getByRole("button", { name: "Show whole tree" }).click();
-  await capture(
-    "py-progress-1440-fs-whole-tree",
-    "Python Basics whole tree in full screen",
-    'Clicked "Show whole tree" in full screen',
-  );
-  await page.getByRole("button", { name: "Back to next step" }).click();
-  const backToNextStep = await describeState(
-    "py-progress-1440-fs-back-to-next-step",
-    "Python Basics next step in full screen",
-    'Clicked "Back to next step" in full screen',
-  );
-  captures.push({ ...backToNextStep, skillPositions: await measureSkillPositions(page) });
-  await leaveFullScreen();
-  const afterExit = await describeState(
-    "py-progress-1440-after-fs-exit",
-    "Python Basics graph in the page immediately after leaving full screen",
-    "Pressed Escape to leave full screen",
-  );
-  captures.push({
-    ...afterExit,
-    fullScreenExit: {
-      scrollYBeforeEntering,
-      scrollYAfterLeaving: await page.evaluate(() => window.scrollY),
-      controlName: afterExit.measurements.fullScreenControlName,
-      controlFocused: await fullScreenControl.evaluate((el) => el === document.activeElement),
-    },
-  });
-
-  // The same Adventure at real browser zoom.
-  for (const { state, zoom, windowSize } of ZOOM_STATES) {
-    const zoomed = await openZoomedBrowser(zoom, windowSize, test.info().project.use.baseURL!);
-    try {
-      const target = zoomed.page;
-      const targetGraph = await openZoomedGraph(target, progressUrl);
-      await settle(target, targetGraph.locator('[data-testid^="skill-node-"]').first());
-      const screenshot = STATES.find((s) => s === state);
-      const file = screenshot ? `${screenshot}.png` : null;
-      if (file) {
-        await saveZoomedScreenshot(target, path.join(OUT_DIR, file));
-      }
-      const { width, height } = zoomed.cssViewport;
-      captures.push({
-        file,
-        state,
-        label: `Python Basics graph just opened at ${zoom * 100}% browser zoom, ${windowSize.width}×${windowSize.height} window`,
-        viewport: `${width}x${height}`,
-        journey: JOURNEY,
-        action: 'Clicked "Graph view" with the page at its top',
-        windowSize,
-        browserZoom: zoom,
-        devicePixelRatio: zoomed.devicePixelRatio,
-        cssViewport: zoomed.cssViewport,
-        measurements: await measure(
-          target,
-          target.getByRole("button", { name: /full screen/i }),
-        ),
-        ...(await measureGraph(target)),
-      });
-    } finally {
-      await zoomed.close();
-    }
-  }
-
-  await page.setViewportSize(LARGE);
-  await page.reload();
-  await openGraphAtTop();
-  captures.push(
-    await describeState(
-      "py-progress-1920-opened",
-      "Python Basics graph just opened, three Skills Completed",
-      'Reloaded and clicked "Graph view" with the page at its top',
-    ),
+    "py-1440-locked-message",
+    "Python Basics map, a Locked Skill selected: its Needs and no action",
+    "Clicked a Locked Skill",
+    "light",
   );
 
-  // A new Chess Basics Adventure.
-  await page.setViewportSize(DESKTOP);
-  const chessUrl = await startAdventure("Chess Basics");
-  await openGraphAtTop();
+  // The List at 1440: Up next first, then Locked and Completed, with counts.
+  await page.keyboard.press("Escape");
+  await showList(page);
   await capture(
-    "chess-fresh-1440-opened",
-    "Chess Basics graph just opened",
-    'Clicked "Graph view" with the page at its top',
+    "tree-list-in-progress-1440",
+    "Python Basics Skill Tree in List view, three Skills Completed",
+    "Switched the Skill Tree to the List",
   );
-  await graph.getByRole("button", { name: /^Basic Checkmates,/ }).hover();
   await capture(
-    "chess-fresh-1440-hover",
-    'Chess Basics with the pointer on "Basic Checkmates"',
-    'Hovered "Basic Checkmates" in the opened view',
-  );
-  const canvasBox = (await graph.boundingBox())!;
-  await page.mouse.move(canvasBox.x + 4, Math.min(canvasBox.y + canvasBox.height, 900) - 4);
-  await expect(graph.locator(".react-flow__edge.edge-faded")).toHaveCount(0);
-  captures.push(
-    await describeState(
-      "chess-fresh-1440-hover-ended",
-      "Chess Basics after the pointer left the card",
-      "Moved the pointer to empty canvas",
-    ),
-  );
-  await scrollPageToTop();
-  await enterFullScreen();
-  await capture(
-    "chess-fresh-1440-fs-entered",
-    "Chess Basics graph immediately after entering full screen",
-    "Clicked the full-screen control",
-  );
-  await leaveFullScreen();
-  await showWholeTreeInPage();
-  await capture(
-    "chess-fresh-1440-whole-tree",
-    "Chess Basics whole tree in the page",
-    'Pressed Escape, then clicked "Show whole tree" with the page at its top',
-  );
-  await page.setViewportSize(LARGE);
-  await page.goto(chessUrl);
-  await openGraphAtTop();
-  captures.push(
-    await describeState(
-      "chess-fresh-1920-opened",
-      "Chess Basics graph just opened",
-      'Loaded the page and clicked "Graph view" with the page at its top',
-    ),
+    "tree-list-in-progress-1440-light",
+    "Python Basics Skill Tree in List view, three Skills Completed",
+    "Switched the Skill Tree to the List",
+    "light",
   );
 
-  // A Guitar Basics Adventure with Verified and Self-reported Completions.
-  await page.setViewportSize(DESKTOP);
-  const guitarUrl = await startAdventure("Guitar Basics");
-  await passQuest(guitarUrl, guitarBasics, "guitar-anatomy-and-posture");
-  await markAsDone(guitarUrl, guitarBasics, "standard-tuning");
-  await page.goto(guitarUrl);
-  await openGraphAtTop();
+  const guitar = await start(page, "Guitar Basics");
+  await completeSkills(guitar.id, [
+    [0, "verified"],
+    [1, "self_reported"],
+  ]);
+  await openMap(page, guitar.url);
+  await page.locator(".skill-node-completed").last().getByRole("button").click();
+  await expect(page.getByTestId("inspector").getByText("Self-reported")).toBeVisible();
+  await settledMap(page);
   await capture(
-    "guitar-progress-1440-opened",
-    "Guitar Basics graph just opened, with Verified and Self-reported Completions",
-    'Clicked "Graph view" with the page at its top',
+    "guitar-progress-1440-selected-completed",
+    "Guitar Basics map, a self-reported Completed Skill selected",
+    "Clicked the self-reported Skill",
   );
 
-  // Long Skill and Boss Quest names.
-  const longUrl = await startAdventure("Python Basics");
-  expect(await makeLongNames(adventureId(longUrl))).toBe(6);
-  await page.reload();
-  await openGraphAtTop();
-  await showWholeTreeInPage();
-  captures.push(
-    await describeState(
-      "long-1440-whole-tree",
-      "Long names (Python Basics), whole tree in the page",
-      'Clicked "Show whole tree" with the page at its top',
-    ),
+  const finished = await start(page, "Python Basics");
+  await completeSkills(
+    finished.id,
+    pythonBasics.outline.skills.map((_, position): [number, "verified"] => [position, "verified"]),
   );
-  await page.reload();
-  await openGraphAtTop();
-  await enterFullScreen();
-  captures.push(
-    await describeState(
-      "long-1440-fs-entered",
-      "Long names (Python Basics) immediately after entering full screen",
-      'Reloaded, clicked "Graph view", then the full-screen control',
-    ),
-  );
-  await leaveFullScreen();
-  await page.reload();
-  await openGraphAtTop();
-  await zoomInFully();
-  captures.push(
-    await describeState(
-      "long-1440-zoomed-in",
-      "Long names (Python Basics), zoomed in as far as it goes in the page",
-      'Reloaded, clicked "Graph view", then "Zoom in" until the zoom stopped growing',
-    ),
+  await openMap(page, finished.url);
+  await page.getByTestId("boss-node").getByRole("button").click();
+  await expect(
+    page.getByTestId("inspector").getByRole("link", { name: "Play the Boss Quest" }),
+  ).toBeVisible();
+  await settledMap(page);
+  await capture(
+    "boss-selected-1440",
+    "Python Basics map with every Skill Completed, the Boss Quest selected",
+    "Clicked the Boss Quest",
+    "light",
   );
 
-  // The part-done Python Basics Adventure on a phone.
+  const large = await start(page, "Python Basics");
+  await makeLarge(large.id);
+  await openMap(page, large.url);
+  const deep = page.locator('[data-testid^="skill-node-"]').last();
+  await deep.getByRole("button").click();
+  await expect(page.getByTestId("inspector")).toBeVisible();
+  await settledMap(page);
+  await capture(
+    "large-15-1440-selected-deep",
+    "Python Basics map with 15 Skills, a deep Skill selected with its chain in view",
+    "Clicked the deepest Skill",
+  );
+
+  // On a phone the Skill Tree opens on the List; a row opens the sheet; the Map is a tap away.
   await page.setViewportSize(PHONE);
-  await page.goto(progressUrl);
-  await openGraphAtTop();
+  await page.goto(python.url);
+  await expect(page.locator(".tree-list")).toBeVisible();
+  await settle(page, page.getByRole("main"));
   await capture(
     "py-progress-375-opened",
-    "Python Basics graph just opened on a phone",
-    'Clicked "Graph view" with the page at its top',
+    "Python Basics on a phone, opened on the List",
+    "Opened the Python Basics Skill Tree",
+    "light",
   );
-  await enterFullScreen();
-  captures.push(
-    await describeState(
-      "py-progress-375-fs-entered",
-      "Python Basics graph immediately after entering full screen on a phone",
-      "Clicked the full-screen control",
-    ),
+  await page.locator(".list-row").first().click();
+  const sheet = page.getByTestId("inspector");
+  await expect(sheet).toHaveAttribute("data-variant", "sheet");
+  await expect(sheet.locator("a.inspector-action")).toBeInViewport({ ratio: 1 });
+  await capture(
+    "py-progress-375-sheet",
+    "Python Basics on a phone, a List row chosen: the bottom sheet",
+    "Chose the first row",
+  );
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Map", exact: true }).click();
+  await expect(page.getByTestId("skill-graph")).not.toHaveClass(/skill-graph-pending/);
+  await settledMap(page);
+  await capture(
+    "py-progress-375-map",
+    "Python Basics on a phone, switched to the Map",
+    "Tapped Map",
+    "light",
+  );
+  await page.setViewportSize({ width: 320, height: 640 });
+  await settledMap(page);
+  await capture(
+    "py-progress-320-map",
+    "Python Basics on a 320 px phone, the Map",
+    "Tapped Map, then the window was 320 × 640",
   );
 
-  // A wide tree: every other Skill needs only the first one.
-  await page.setViewportSize(DESKTOP);
-  const wideUrl = await startAdventure("Guitar Basics");
-  expect(await makeWide(adventureId(wideUrl))).toBe(guitarBasics.outline.skills.length - 1);
-  await page.reload();
-  await openGraphAtTop();
-  await showWholeTreeInPage();
-  captures.push(
-    await describeState(
-      "wide-1440-whole-tree",
-      "Wide tree (Guitar Basics with one shared Prerequisite), whole tree in the page",
-      'Clicked "Show whole tree" with the page at its top',
-    ),
-  );
-
-  writeFileSync(
-    path.join(OUT_DIR, "manifest.json"),
-    `${JSON.stringify({ captures }, null, 2)}\n`,
-  );
-  expect(readdirSync(OUT_DIR).sort()).toEqual(
-    [...STATES.map((state) => `${state}.png`), "manifest.json"].sort(),
-  );
+  const manifest = path.join(OUT_DIR, "manifest.json");
+  const earlier: { state: string }[] = existsSync(manifest)
+    ? JSON.parse(readFileSync(manifest, "utf8")).captures
+    : [];
+  const kept = earlier.filter((e) => !(SELECTION_STATES as readonly string[]).includes(e.state));
+  writeFileSync(manifest, `${JSON.stringify({ captures: [...kept, ...captures] }, null, 2)}\n`);
 });
 
 /** The first-time journey's states, each saved as a screenshot. */
 const JOURNEY_STATES = [
   "home-first-visit-1440",
   "home-first-visit-375",
-  "home-first-visit-1440-goal-form",
-  "term-tip-open-375",
   "dashboard-returning-1440",
+  "dashboard-returning-1440-light",
+  "dashboard-row-menu-open-1440",
+  "theme-switch-light-chosen-1440",
   "dashboard-copies-1440",
-  "tree-list-in-progress-1440",
+  "tree-list-verified-1440",
   "tree-legend-terms-1440",
   "skill-top-1440",
+  "skill-top-1440-light",
   "quiz-failed-1440",
   "quiz-passed-1440",
   "practical-top-1440",
   "practical-done-1440",
+  "skill-lesson-code-1440",
+  "skill-top-375",
+  "quiz-375-answers",
   "boss-top-1440",
+  "boss-top-1440-light",
   "boss-knowledge-passed-1440",
   "boss-conquered-1440",
+  "boss-conquered-375",
   "tree-conquered-graph-1440",
   "tree-conquered-graph-375",
 ] as const;
@@ -724,8 +538,9 @@ async function measureScreen(page: Page) {
       () => document.documentElement.scrollWidth - window.innerWidth,
     ),
     visibleH1s: await page.locator("h1").filter({ visible: true }).allInnerTexts(),
-    headerLevel: await page.getByTestId("header-level").innerText(),
-    headerXp: await page.getByTestId("header-xp").innerText(),
+    // The sidebar's Level block; on a phone it is in the closed Menu overlay.
+    headerLevel: (await page.getByTestId("header-level").textContent())?.trim(),
+    headerXp: (await page.getByTestId("header-xp").textContent())?.trim(),
   };
 }
 
@@ -802,7 +617,13 @@ test("saves a first-time Learner's journey states for the UI review", async ({ p
     measureMore?: () => Promise<object>,
     /** The whole page, not only the window. */
     fullPage = false,
+    /** The theme this one capture is saved in (it returns to dark after). */
+    scheme: "dark" | "light" = "dark",
   ) {
+    if (scheme === "light") {
+      await page.emulateMedia({ colorScheme: "light" });
+      await page.waitForTimeout(300);
+    }
     // Off the content, so nothing shows a hover state.
     await page.mouse.move(1, 1);
     await settle(page, page.getByRole("main"));
@@ -813,15 +634,21 @@ test("saves a first-time Learner's journey states for the UI review", async ({ p
       fullPage,
     });
     const { width, height } = page.viewportSize()!;
-    captures.push({
+    const entry = {
       file,
       state,
-      label: `${label}, ${width}×${height}`,
+      label: `${label}, ${width}×${height}${scheme === "light" ? " (light theme)" : ""}`,
       viewport: `${width}x${height}`,
       journey: JOURNEY,
       action,
       measurements: { ...(await measureScreen(page)), ...(await measureMore?.()) },
-    });
+    };
+    captures.push(entry);
+    if (scheme === "light") {
+      await page.emulateMedia({ colorScheme: "dark" });
+      await page.waitForTimeout(100);
+    }
+    await saveLightTwin(page, state, entry, captures, fullPage);
   }
 
   /** Records the text of the result area an action produced. */
@@ -836,15 +663,27 @@ test("saves a first-time Learner's journey states for the UI review", async ({ p
     for (const q of questions) {
       const option = q.options.find((o) => Boolean(o.correct) === correctly)!;
       await page
-        .getByRole("group", { name: q.text, exact: true })
-        .getByRole("radio", { name: option.text, exact: true })
+        .getByRole("group", { name: plainText(q.text), exact: true })
+        .getByRole("radio", { name: plainText(option.text), exact: true })
         .check();
     }
   }
 
   async function submitAttempt(outcome: "Quest passed" | "Quest not passed") {
-    await page.getByRole("button", { name: "Submit Attempt" }).click();
+    await page.getByRole("button", { name: "Submit answers" }).click();
     await expect(page.getByRole("heading", { name: outcome })).toBeVisible();
+  }
+
+  /**
+   * Waits for the page to finish its post-submit refresh: the result's actions are
+   * enabled and, for a Knowledge Quest, the Attempt history lists the new Attempt.
+   */
+  async function settleResult(result: Locator, history = true) {
+    await expect(result.getByRole("button").and(page.locator(":disabled"))).toHaveCount(0);
+    if (history) {
+      await expect(page.getByText("No Attempts yet.")).toHaveCount(0);
+      await expect(page.getByTestId("attempt-history").getByRole("listitem").first()).toBeVisible();
+    }
   }
 
   async function markAsDone(reflection: string) {
@@ -861,7 +700,10 @@ test("saves a first-time Learner's journey states for the UI review", async ({ p
   async function openSkill(treeUrl: string, skillId: string) {
     const name = skillName(skillId);
     await open(treeUrl);
-    const link = page.getByRole("link", { name, exact: true });
+    await showList(page);
+    // The List's row selects the Skill; the inspector's action is the link to its page.
+    await listRow(page, name, { exact: true }).click();
+    const link = inspectorAction(page);
     await open((await link.getAttribute("href"))!);
     await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
   }
@@ -876,10 +718,11 @@ test("saves a first-time Learner's journey states for the UI review", async ({ p
     await open("/");
     await expect(page.getByRole("region", { name: "Welcome" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Start Python Basics" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Welcome" }).getByRole("listitem")).toHaveCount(3);
     await capture(
       state,
-      `Dashboard on a first visit (${device})`,
-      "Opened the Dashboard with no Adventures",
+      `Home on a first visit (${device})`,
+      "Opened Home with no Adventures",
       async () => ({
         // Below the viewport's height, the button is visible without scrolling.
         firstStartButtonBottomPx: await page
@@ -891,37 +734,14 @@ test("saves a first-time Learner's journey states for the UI review", async ({ p
           .getByRole("region", { name: "Build an Adventure from a Goal" })
           .boundingBox(),
       }),
-      // On the phone, the whole page: the Goal form is below the Starter Trees.
-      state === "home-first-visit-375",
+      // The whole page: the Goal form and the Starter Trees are below the steps.
+      true,
+      // The desktop capture is light; the phone one is dark.
+      state === "home-first-visit-1440" ? "light" : "dark",
     );
   }
-
-  // Still on the phone: an explanation in the welcome, just opened.
-  const trigger = page
-    .getByRole("region", { name: "Welcome" })
-    .getByRole("button", { name: "What is Starter Tree?" });
-  await trigger.click();
-  await expect(trigger).toHaveAttribute("aria-expanded", "true");
-  await capture(
-    "term-tip-open-375",
-    "Explanation of Starter Tree open in the welcome (phone)",
-    'Tapped "What is Starter Tree?" in the welcome',
-    async () => ({
-      triggerBox: await trigger.boundingBox(),
-      textBox: await page.locator(".term-tip-panel:popover-open").boundingBox(),
-      text: await page.locator(".term-tip-panel:popover-open").innerText(),
-    }),
-  );
-
-  // The same first visit, scrolled down to the disabled Goal form.
-  await page.setViewportSize(DESKTOP);
-  await open("/");
-  await page.getByRole("button", { name: "Build my Adventure" }).scrollIntoViewIfNeeded();
-  await capture(
-    "home-first-visit-1440-goal-form",
-    "Dashboard on a first visit, the Goal form without AI",
-    "Scrolled to the Goal form below the Starter Trees",
-  );
+  // The Goal form's own states (validation error, generating) are in
+  // e2e/ai/ui-evidence-goal.spec.ts: they need the AI server.
 
   // A Python Basics Adventure with its first three Skills Verified.
   await page.setViewportSize(DESKTOP);
@@ -934,82 +754,117 @@ test("saves a first-time Learner's journey states for the UI review", async ({ p
     [2, "verified"],
   ]);
   await open(treeUrl);
-  const treeNext = await page.locator("#next-step").innerText();
+  const treeNext = `Recommended next: ${(await page.locator(".skill-node-recommended .skill-node-name").innerText()).trim()}`;
   await open("/");
-  const card = page.locator("li.card").filter({ hasText: "Last played" });
-  await expect(card.locator(`#next-${adventureId}`)).toHaveText(treeNext);
-  const lastPlayed = card.getByTestId("last-played").locator("time");
+  const homeRows = page.getByRole("region", { name: "Your Adventures" }).locator("li");
+  await expect(page.locator("#continue-next")).toHaveText(treeNext);
+  // One primary button: the Continue panel's. "Build my Adventure" is secondary beside it.
+  await expect(page.locator("main .btn-primary:not([disabled])")).toHaveCount(1);
+  const lastPlayed = homeRows.getByTestId("last-played").locator("time");
   await expect(lastPlayed).not.toContainText("UTC");
   await capture(
     "dashboard-returning-1440",
-    "Dashboard with a Python Basics Adventure, three Skills Verified",
-    "Opened the Dashboard",
+    "Home with a Python Basics Adventure, three Skills Verified",
+    "Opened Home",
     async () => ({
       lastPlayed: await lastPlayed.innerText(),
-      cardNext: await card.locator(`#next-${adventureId}`).innerText(),
+      continueNext: await page.locator("#continue-next").innerText(),
       skillTreeNext: treeNext,
     }),
+    true,
   );
+
+  // A row's menu, just opened.
+  await homeRows.first().getByRole("button", { name: /^More actions for / }).click();
+  await expect(page.getByRole("button", { name: /^Rename / })).toBeVisible();
+  await capture(
+    "dashboard-row-menu-open-1440",
+    "Home right after opening a row's More actions menu",
+    'Clicked "More actions" on the Adventure row',
+    async () => ({
+      menuBox: await page.locator(".row-menu-panel:not([hidden])").boundingBox(),
+    }),
+  );
+  await page.keyboard.press("Escape");
+
+  // Light chosen with the Theme control while the system prefers dark.
+  const themeControl = page.getByRole("radiogroup", { name: "Theme" });
+  await themeControl.getByRole("radio", { name: "Light" }).check();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await expect(themeControl.getByRole("radio", { name: "Light" })).toBeChecked();
+  await capture(
+    "theme-switch-light-chosen-1440",
+    "Dashboard right after choosing Light, with the system preferring dark",
+    'Chose "Light" in the Theme control',
+    async () => ({
+      dataTheme: await page.locator("html").getAttribute("data-theme"),
+      systemPrefersDark: await page.evaluate(
+        () => matchMedia("(prefers-color-scheme: dark)").matches,
+      ),
+      lightSelected: await themeControl.getByRole("radio", { name: "Light" }).isChecked(),
+    }),
+  );
+  await themeControl.getByRole("radio", { name: "System" }).check();
+  await expect(page.locator("html")).not.toHaveAttribute("data-theme", /.+/);
 
   // A second copy of the same Starter Tree: the two are told apart.
   await startStarterTree(page, "Python Basics", () =>
-    page.getByRole("button", { name: "Start Python Basics again" }).click(),
+    page.getByRole("button", { name: "Start again Python Basics" }).click(),
   );
   await expect(
     page.getByRole("heading", { level: 1, name: "Python Basics (2)", exact: true }),
   ).toBeVisible();
   const copyId = new URL(page.url()).pathname.split("/").pop()!;
   await open("/");
-  const copies = page.locator("li.card").filter({ hasText: "Last played" });
+  const copies = page.getByRole("region", { name: "Your Adventures" }).locator("li");
   await expect(copies).toHaveCount(2);
-  await expect(copies.getByText(/^Started \w{3} \d{1,2}, \d{4}$/)).toHaveCount(2);
   await capture(
     "dashboard-copies-1440",
-    "Dashboard with two Python Basics Adventures",
-    "Started Python Basics again, then opened the Dashboard",
+    "Home with two Python Basics Adventures",
+    "Started Python Basics again, then opened Home",
     async () => ({
-      names: await copies.locator("a.text-lg").allInnerTexts(),
-      started: await copies.getByText(/^Started /).allInnerTexts(),
+      names: await copies.locator("a.adv-row-name").allInnerTexts(),
+      starterTreeActions: await page
+        .getByRole("region", { name: "Starter Trees" })
+        .locator("li", { hasText: "Python Basics" })
+        .first()
+        .locator("a.btn, button.btn")
+        .allInnerTexts(),
     }),
+    true,
+    "light",
   );
   // The later captures expect one Adventure.
   await deleteAdventure(copyId);
   await open(treeUrl);
   await open(treeUrl);
-  await expect(page.getByRole("button", { name: "List view" })).toHaveAttribute(
+  // The page opens on the Map; the List is one switch away.
+  await showList(page);
+  await expect(page.getByRole("button", { name: "List", exact: true })).toHaveAttribute(
     "aria-pressed",
     "true",
   );
   await capture(
-    "tree-list-in-progress-1440",
+    "tree-list-verified-1440",
     "Python Basics Skill Tree in List view, three Skills Verified",
     "Opened the Skill Tree page",
   );
 
-  // The legend's explanations, in Graph view.
-  await page.getByRole("button", { name: "Graph view" }).click();
-  await expect(page.getByTestId("skill-graph")).not.toHaveClass(/skill-graph-pending/);
-  await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
-  const verified = page.getByRole("button", { name: "What is Verified?" });
-  await verified.click();
-  await expect(verified).toHaveAttribute("aria-expanded", "true");
-  const cardsUnderText = () =>
-    page.evaluate(() => {
-      const t = document.querySelector(".term-tip-panel:popover-open")!.getBoundingClientRect();
-      return [...document.querySelectorAll(".skill-node-name")]
-        .filter((el) => {
-          const r = el.getBoundingClientRect();
-          return r.left < t.right && t.left < r.right && r.top < t.bottom && t.top < r.bottom;
-        })
-        .map((el) => el.textContent);
-    });
+  // The end of the List: the Boss Quest is last, with no chip strip or summary after it.
+  // (The old cardsUnderText check is gone with the chips: the List has no map nodes, and the
+  // term panel's place is checked in e2e/terms-and-times.spec.ts. See ticket 16's test log.)
+  await page.locator(".tree-list").evaluate((el) => el.scrollTo({ top: el.scrollHeight }));
+  await expect(page.getByRole("list", { name: "Explanations" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Adventure summary" })).toHaveCount(0);
   await capture(
     "tree-legend-terms-1440",
-    "Python Basics graph, the legend's explanation of Verified open",
-    'Clicked "Graph view", then "What is Verified?" in the legend',
-    async () => ({ cardNamesUnderText: await cardsUnderText() }),
+    "Python Basics List, scrolled to its end after the Boss Quest",
+    "Scrolled the List to the end",
+    async () => ({
+      explanationsLists: await page.getByRole("list", { name: "Explanations" }).count(),
+      summaryRegions: await page.getByRole("region", { name: "Adventure summary" }).count(),
+    }),
   );
-  expect(await cardsUnderText()).toEqual([]);
 
   // Loops also needs Lists and Tuples, so passing the next Skill unlocks it.
   await completeSkills(adventureId, [[4, "verified"]]);
@@ -1023,35 +878,78 @@ test("saves a first-time Learner's journey states for the UI review", async ({ p
     `${skillName("conditionals")} just opened`,
     "Opened the Skill's page",
   );
+  // A Lesson section with a code block (a Completed Skill's Lesson reads the same).
+  await openSkill(treeUrl, "running-python");
+  const codeBlock = page.getByTestId("lesson-body").locator("pre").first();
+  await codeBlock.evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
+  await capture(
+    "skill-lesson-code-1440",
+    "A Lesson section with a code block",
+    "Opened a Skill and scrolled its first code block into view",
+    async () => ({
+      codeFontFamily: await codeBlock.evaluate((el) => getComputedStyle(el).fontFamily),
+      codeOverflowX: await codeBlock.evaluate((el) => getComputedStyle(el).overflowX),
+    }),
+  );
+  // The same Quest on a phone: one column, the top bar on one line, tall answer options.
+  await page.setViewportSize(PHONE);
+  await openSkill(treeUrl, "conditionals");
+  await capture(
+    "skill-top-375",
+    `${skillName("conditionals")} on a phone`,
+    "Opened the Skill's page at 375",
+    async () => ({
+      topBarHeightPx: await page.getByTestId("skill-bar").evaluate((el) => el.clientHeight),
+      topBarScrollWidthExtra: await page
+        .getByTestId("skill-bar")
+        .evaluate((el) => el.scrollWidth - el.clientWidth),
+    }),
+  );
+  const firstQuestion = page.locator("li.question-card").first();
+  await firstQuestion.evaluate((el) => el.scrollIntoView({ block: "start", behavior: "instant" }));
+  await capture(
+    "quiz-375-answers",
+    "The questions on a phone",
+    "Scrolled the first question to the top",
+    async () => ({
+      optionHeightsPx: await page
+        .locator("label.option")
+        .evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().height))),
+    }),
+  );
+  await page.setViewportSize(DESKTOP);
+  await openSkill(treeUrl, "conditionals");
   await answer(quest.questions, false);
   await submitAttempt("Quest not passed");
+  await settleResult(page.getByRole("region", { name: "Quest not passed" }));
+  await expect(page.getByRole("button", { name: "Try again" })).toBeEnabled();
   await capture(
     "quiz-failed-1440",
     "Knowledge Quest Attempt not passed",
     "Answered every question wrong and submitted the Attempt",
     resultText(page.getByRole("region", { name: "Quest not passed" })),
   );
-  await page.getByRole("button", { name: "Start a new Attempt" }).click();
-  await expect(page.getByRole("button", { name: "Submit Attempt" })).toBeVisible();
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByRole("button", { name: "Submit answers" })).toBeVisible();
   await answer(quest.questions, true);
   await submitAttempt("Quest passed");
   const passed = page.getByRole("region", { name: "Quest passed" });
   await expect(passed.getByTestId("newly-available").first()).toBeVisible();
+  await settleResult(passed);
   // The Skill Tree page, in a second tab, so the summary stays on screen.
   const treeTab = await page.context().newPage();
   await treeTab.goto(treeUrl);
-  const afterPass = await treeTab.locator("#next-step").innerText();
+  const afterPass = `Recommended next: ${(await treeTab.locator(".skill-node-recommended .skill-node-name").innerText()).trim()}`;
   await treeTab.close();
-  await expect(passed.locator("#feedback-next")).toHaveText(afterPass);
+  // The next Skill is named in the list and on the button, with no extra line.
+  await expect(passed).not.toContainText("Recommended next");
   await capture(
     "quiz-passed-1440",
     "Knowledge Quest passed",
     "Started a new Attempt, answered every question correctly and submitted it",
     async () => ({
       ...(await resultText(passed)()),
-      continueHref: await passed
-        .getByRole("link", { name: "Continue", exact: true })
-        .getAttribute("href"),
+      continueHref: await passed.getByRole("link", { name: /^Continue/ }).getAttribute("href"),
       skillTreeNext: afterPass,
     }),
   );
@@ -1070,11 +968,11 @@ test("saves a first-time Learner's journey states for the UI review", async ({ p
   const record = page.getByTestId("completion-record");
   await expect(record.getByRole("heading", { name: "Quest completed" })).toBeVisible();
   await expect(record).toContainText("Self-reported");
-  await expect(record).toContainText("XP gained");
-  await expect(record.getByRole("progressbar", { name: "Level progress" })).toBeVisible();
+  await expect(record.getByTestId("result-facts")).toContainText(/^\+\d+\sXP · \d+ of \d+ Skills/);
   await expect(record.getByTestId("newly-available").first()).toBeVisible();
-  await expect(record.getByRole("link", { name: "Continue", exact: true })).toBeVisible();
+  await expect(record.getByRole("link", { name: /^Continue/ })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Attempt history" })).toHaveCount(0);
+  await settleResult(record, false);
   await capture(
     "practical-done-1440",
     "Practical Quest (Loops) done",
@@ -1099,18 +997,24 @@ test("saves a first-time Learner's journey states for the UI review", async ({ p
   await answer(pythonBasics.bossQuest.questions, true);
   await submitAttempt("Quest passed");
   await expect(page.getByRole("region", { name: "Quest passed" })).toContainText(
-    "The capstone part remains",
+    "The Practical part remains",
   );
-  await expect(page.getByText(/XP gained/)).toHaveCount(0);
+  await expect(page.getByTestId("result-facts")).toHaveCount(0);
   await capture(
     "boss-knowledge-passed-1440",
-    "Boss Quest knowledge part passed, capstone part not done",
+    "Boss Quest Knowledge part passed, Practical part not done",
     "Answered every question correctly and submitted the Attempt",
-    resultText(page.getByRole("region", { name: "Quest passed" })),
+    async () => ({
+      ...(await resultText(page.getByRole("region", { name: "Quest passed" }))()),
+      steps: await page.locator(".boss-step").allInnerTexts(),
+    }),
+    false,
+    "light",
   );
   await markAsDone("Built a small command-line to-do list.");
   const celebration = page.getByTestId("celebration");
-  await expect(celebration).toContainText("Bonus XP gained: 500");
+  await expect(page.getByTestId("celebration-xp")).toHaveText("+500 XP");
+  await expect(celebration.getByTestId("tree-miniature")).toBeVisible();
   // This journey starts from no XP, so the bonus reaches a new Level. The summary
   // says so, and no level-up dialog opens over it.
   await expect(celebration).toContainText("Level up! You are Level 5.");
@@ -1118,12 +1022,25 @@ test("saves a first-time Learner's journey states for the UI review", async ({ p
   await expect(celebration).toBeInViewport();
   await capture(
     "boss-conquered-1440",
-    "Boss Quest capstone part done, Adventure Conquered",
+    "Boss Quest Practical part done, Adventure Conquered",
     'Wrote a reflection, clicked "Mark as done" and confirmed',
     resultText(celebration, page.getByTestId("capstone-record")),
   );
+  // The same moment on a phone, in the light theme.
+  await page.setViewportSize(PHONE);
+  await celebration.evaluate((el) => el.scrollIntoView({ block: "start", behavior: "instant" }));
+  await expect(celebration).toBeInViewport();
+  await capture(
+    "boss-conquered-375",
+    "Boss Quest Adventure Conquered on a phone",
+    "Resized the window to 375 after the Practical part was done",
+    resultText(celebration),
+    false,
+    "light",
+  );
+  await page.setViewportSize(DESKTOP);
 
-  // The Conquered Adventure's graph.
+  // The Conquered Adventure's graph (desktop, dark) and its List (phone, light).
   const graph = page.getByTestId("skill-graph");
   const nodes = graph.locator('[data-testid^="skill-node-"]');
   for (const [state, viewport, device] of [
@@ -1132,18 +1049,38 @@ test("saves a first-time Learner's journey states for the UI review", async ({ p
   ] as const) {
     await page.setViewportSize(viewport);
     await open(treeUrl);
-    await page.getByRole("button", { name: "Graph view" }).click();
-    await expect(nodes.first()).toBeVisible();
-    // Shown once the cards are measured and the first view is applied.
-    await expect(graph).not.toHaveClass(/skill-graph-pending/);
-    await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
-    await settle(page, nodes.first());
-    await capture(
-      state,
-      `Conquered Python Basics graph just opened (${device})`,
-      'Clicked "Graph view" with the page at its top',
-      () => measureConqueredGraph(page, skillName("running-python")),
-    );
+    if (device === "desktop") {
+      await page.getByRole("button", { name: "Map", exact: true }).click();
+      await expect(nodes.first()).toBeVisible();
+      // Shown once the cards are measured and the first view is applied.
+      await expect(graph).not.toHaveClass(/skill-graph-pending/);
+      await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+      await settle(page, nodes.first());
+      await capture(
+        state,
+        `Conquered Python Basics graph just opened (${device})`,
+        'Clicked "Graph view" with the page at its top',
+        () => measureConqueredGraph(page, skillName("running-python")),
+      );
+    } else {
+      // A phone opens on the List, which says Conquered in place of Up next.
+      await showList(page);
+      const summary = page.getByTestId("list-conquered");
+      await expect(summary).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Up next" })).toHaveCount(0);
+      // The phone bar has no Boss line; the List's Conquered section says it.
+      await expect(page.locator(".tree-bar-boss")).toBeHidden();
+      await expect(summary).toContainText("Conquered");
+      await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+      await capture(
+        state,
+        `Conquered Python Basics List just opened (${device})`,
+        "Opened the Skill Tree on a phone",
+        resultText(summary),
+        false,
+        "light",
+      );
+    }
   }
 
   // The graph states already in the manifest stay; earlier journey entries are replaced.
@@ -1151,22 +1088,146 @@ test("saves a first-time Learner's journey states for the UI review", async ({ p
   const earlier: { state: string }[] = existsSync(manifest)
     ? JSON.parse(readFileSync(manifest, "utf8")).captures
     : [];
-  const kept = earlier.filter((e) => !(JOURNEY_STATES as readonly string[]).includes(e.state));
+  // States this journey no longer captures leave the manifest and the folder.
+  const retired = ["term-tip-open-375"];
+  const kept = earlier.filter(
+    (e) => !(JOURNEY_STATES as readonly string[]).includes(e.state) && !retired.includes(e.state),
+  );
   writeFileSync(manifest, `${JSON.stringify({ captures: [...kept, ...captures] }, null, 2)}\n`);
+  for (const state of retired) rmSync(path.join(OUT_DIR, `${state}.png`), { force: true });
   expect(readdirSync(OUT_DIR)).toEqual(
     expect.arrayContaining([...JOURNEY_STATES.map((state) => `${state}.png`), "manifest.json"]),
   );
 });
 
-/** Signing in, the header's account control, `/account` and account deletion. */
+/** The Completion and Level-up moments (ticket 07). */
+const MOMENT_STATES = ["completion-next-1440", "level-up-1440"] as const;
+
+test.describe("moments", () => {
+  // The Level-up dialog is captured open, so the fixture must not close it.
+  test.use({ dismissLevelUp: false });
+
+  // Declared after the journey: it adds to the folder and manifest. It removes the
+  // Adventures in the browser tests' database.
+  test("saves the Completion and Level-up moments for the UI review", async ({ page }) => {
+    test.setTimeout(180_000);
+    await page.emulateMedia({ reducedMotion: "reduce", colorScheme: "dark" });
+    await page.setViewportSize(DESKTOP);
+    mkdirSync(OUT_DIR, { recursive: true });
+    const captures: object[] = [];
+
+    async function capture(
+      state: (typeof MOMENT_STATES)[number],
+      label: string,
+      action: string,
+      scheme: "dark" | "light",
+      measureMore: () => Promise<object>,
+    ) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.waitForTimeout(300);
+      await page.mouse.move(1, 1);
+      await settle(page, page.getByRole("main"));
+      const file = `${state}.png`;
+      await page.screenshot({ path: path.join(OUT_DIR, file), animations: "disabled" });
+      const { width, height } = page.viewportSize()!;
+      captures.push({
+        file,
+        state,
+        label: `${label}, ${width}×${height}${scheme === "light" ? " (light theme)" : ""}`,
+        viewport: `${width}x${height}`,
+        journey: JOURNEY,
+        action,
+        measurements: { ...(await measureScreen(page)), ...(await measureMore()) },
+      });
+      await page.emulateMedia({ colorScheme: "dark" });
+    }
+
+    // Level up: from no XP, one Verified Skill, then a Practical Quest that reaches Level 2.
+    await deleteAdventures();
+    await page.goto("/");
+    const gitUrl = await startStarterTree(page, "Sample: Git Basics");
+    await completeSkills(new URL(gitUrl).pathname.split("/").pop()!, [[0, "verified"]]);
+    await page.reload();
+    await openSkillFromList(page, "Staging and Committing", { exact: true });
+    await page.getByRole("button", { name: "Mark as done" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Confirm" }).click();
+    const dialog = page.locator("dialog.level-up[open]");
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole("heading", { name: "Level 2!" })).toBeVisible();
+    await capture(
+      "level-up-1440",
+      "Level-up dialog, final ring state (reduced motion)",
+      "Completed a Practical Quest that reached Level 2",
+      "light",
+      async () => ({
+        dialogText: await dialog.innerText(),
+        focused: await page.evaluate(() => document.activeElement?.textContent ?? ""),
+      }),
+    );
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+
+    // Completion: a Knowledge Quest pass that unlocks two Skills.
+    await deleteAdventures();
+    await page.goto("/");
+    const pyUrl = await startStarterTree(page, "Python Basics");
+    await completeSkills(
+      new URL(pyUrl).pathname.split("/").pop()!,
+      [0, 1, 2, 3].map((position) => [position, "verified"]),
+    );
+    await page.reload();
+    const lists = pythonBasics.outline.skills.find((s) => s.id === "lists-and-tuples")!;
+    const { quest } = pythonBasics.skills["lists-and-tuples"];
+    if (quest.type !== "knowledge") throw new Error("Expected a Knowledge Quest.");
+    await openSkillFromList(page, lists.name, { exact: true });
+    for (const q of quest.questions) {
+      const correct = q.options.find((o) => o.correct)!;
+      await page
+        .getByRole("group", { name: plainText(q.text), exact: true })
+        .getByRole("radio", { name: plainText(correct.text), exact: true })
+        .check();
+    }
+    await page.getByRole("button", { name: "Submit answers" }).click();
+    const passed = page.getByRole("region", { name: "Quest passed" });
+    await expect(passed).toBeVisible();
+    if ((await page.locator("dialog.level-up[open]").count()) > 0) {
+      await page.keyboard.press("Escape");
+      await expect(page.locator("dialog.level-up")).toHaveCount(0);
+    }
+    await expect(passed.getByTestId("newly-available")).toHaveCount(2);
+    await expect(passed.getByRole("button").and(page.locator(":disabled"))).toHaveCount(0);
+    await capture(
+      "completion-next-1440",
+      "Knowledge Quest passed, two Skills unlocked",
+      "Passed Lists and Tuples, which unlocks Loops and Dictionaries and Sets",
+      "dark",
+      async () => ({
+        resultText: await passed.innerText(),
+        primaryAction: await passed.locator(".summary-actions .btn-primary").innerText(),
+      }),
+    );
+    await deleteAdventures();
+
+    const manifest = path.join(OUT_DIR, "manifest.json");
+    const earlier: { state: string }[] = existsSync(manifest)
+      ? JSON.parse(readFileSync(manifest, "utf8")).captures
+      : [];
+    const kept = earlier.filter((e) => !(MOMENT_STATES as readonly string[]).includes(e.state));
+    writeFileSync(manifest, `${JSON.stringify({ captures: [...kept, ...captures] }, null, 2)}\n`);
+  });
+});
+
+/** Signing in, `/account` and account deletion. */
 const ACCOUNT_STATES = [
   "sign-in",
+  "sign-in-dark-375",
   "sign-in-error",
-  "header-signed-in",
-  "header-account-open",
   "account",
   "account-delete-confirm",
   "account-deleted",
+  "not-found-1440",
+  "not-found-375-signed-out",
+  "skill-tree-loading-1440",
 ] as const;
 
 // Declared last: it adds to the folder and manifest too. It signs in as a test
@@ -1183,14 +1244,26 @@ test("saves the sign-in and account states for the UI review", async ({ page }) 
     action: string,
     result: string,
     measureMore?: () => Promise<object>,
+    theme: "light" | "dark" = "light",
   ) {
     const { width, height } = page.viewportSize()!;
-    const file = width === PHONE.width ? `${state}-375.png` : `${state}.png`;
+    const file = /-(375|1440)/.test(state) || width !== PHONE.width ? `${state}.png` : `${state}-375.png`;
     await page.screenshot({ path: path.join(OUT_DIR, file), animations: "disabled" });
+    // axe: no violation of any impact, in both themes.
+    for (const scheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
+      const { violations } = await new AxeBuilder({ page })
+        .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+        .analyze();
+      expect(
+        violations.map((v) => `${state} ${scheme} ${v.id} (${v.impact}): ${v.nodes.map((n) => n.target).join(" | ")}`),
+      ).toEqual([]);
+    }
+    await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
     captures.push({
       file,
       state,
-      label: `${state}, ${width}×${height}`,
+      label: `${state}, ${width}×${height}, ${theme}`,
       viewport: `${width}x${height}`,
       journey: JOURNEY,
       action,
@@ -1206,22 +1279,16 @@ test("saves the sign-in and account states for the UI review", async ({ page }) 
     });
   }
 
-  /** Where the header's parts are, to show that none wraps onto another. */
-  const headerBoxes = async () => ({
-    header: await page.locator("header").boundingBox(),
-    parts: await page.locator("header .page-width > *").evaluateAll((parts) =>
-      parts.map((part) => {
-        const { x, y, width, height } = part.getBoundingClientRect();
-        return { text: part.textContent, x, y, width, height };
-      }),
-    ),
-  });
   const focused = async () => ({
     focused: await page.evaluate(() => document.activeElement?.textContent ?? ""),
   });
 
   const google = page.getByRole("button", { name: "Continue with Google" });
-  for (const viewport of [DESKTOP, PHONE]) {
+  for (const [viewport, theme, state] of [
+    [DESKTOP, "light", "sign-in"],
+    [PHONE, "dark", "sign-in-dark-375"],
+  ] as const) {
+    await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
     await page.setViewportSize(viewport);
     await page.goto("/sign-in");
     await expect(google).toBeVisible();
@@ -1231,32 +1298,64 @@ test("saves the sign-in and account states for the UI review", async ({ page }) 
       if (await google.evaluate((el) => el === document.activeElement)) break;
     }
     await expect(google).toBeFocused();
-    await capture("sign-in", "Opened /sign-in and tabbed to the first button", "Focused", focused);
+    await capture(state, "Opened /sign-in and tabbed to the first button", "Focused", focused, theme);
   }
 
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
   await page.setViewportSize(DESKTOP);
   await page.goto("/sign-in?error=callback");
   await expect(page.getByRole("main").getByRole("alert")).toBeVisible();
   await settle(page, page.getByRole("main"));
-  await capture("sign-in-error", "Opened /sign-in?error=callback", "Fixed error message shown");
+  await capture("sign-in-error", "Opened /sign-in?error=callback", "Fixed error message shown", undefined, "dark");
 
+  // Signed out, on the phone: the not-found page offers the demo.
+  await page.setViewportSize(PHONE);
+  await page.goto("/no-such-page");
+  await expect(page.getByRole("main").getByRole("link", { name: "Explore the demo" })).toBeVisible();
+  await settle(page, page.getByRole("main"));
+  await capture("not-found-375-signed-out", "Opened an unknown URL signed out", "Explore the demo offered", undefined, "dark");
+
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+  await page.setViewportSize(DESKTOP);
   await page.goto("/sign-in");
   await submitTestSignIn(page, `evidence-${Date.now().toString(36)}`);
-  await startStarterTree(page, "Python Basics");
-  const control = page.locator("header").getByRole("button", { name: /^Account menu/ });
-  for (const viewport of [DESKTOP, PHONE]) {
-    await page.setViewportSize(viewport);
-    await page.goto("/");
-    await expect(control).toBeVisible();
-    await settle(page, page.getByRole("main"));
-    await capture("header-signed-in", "Opened the Dashboard", "Account control shown", headerBoxes);
-  }
+  const treeUrl = await startStarterTree(page, "Python Basics");
+  // The sidebar states (`header-signed-in`, `header-account-open`) are in the app-shell test below.
 
-  await page.setViewportSize(DESKTOP);
-  await page.goto("/");
+  await page.goto("/no-such-page");
+  await expect(page.getByRole("main").getByRole("link", { name: "Go to Home" })).toBeVisible();
   await settle(page, page.getByRole("main"));
-  await control.click();
-  await capture("header-account-open", "Clicked the account control", "Panel open", headerBoxes);
+  await capture("not-found-1440", "Opened an unknown URL signed in", "Go to Home offered");
+
+  // The Skill Tree's loading skeleton: the response is held until the capture is taken.
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+  await page.goto("/");
+  const treePath = new URL(treeUrl).pathname;
+  await settle(page, page.getByRole("main"));
+  // Hold the page at its loading state: no scripts run and the streamed content is never
+  // swapped in, so the Suspense fallback (the skeleton) stays on screen.
+  await page.route("**/_next/**/*.js", (route) => route.abort());
+  await page.route(`**${treePath}`, async (route) => {
+    if (route.request().resourceType() !== "document") return route.fallback();
+    const response = await route.fetch();
+    const body = (await response.text()).replace(/<script>\$R[A-Z]?\("[^<]*\)<\/script>/g, "");
+    const headers = { ...response.headers() };
+    delete headers["content-length"];
+    return route.fulfill({ response, body, headers });
+  });
+  await page.goto(treeUrl);
+  const skeleton = page.locator('.tree-workspace[aria-busy="true"]');
+  await expect(skeleton).toBeVisible();
+  await capture(
+    "skill-tree-loading-1440",
+    "Opened the Skill Tree with its content held back",
+    "Loading skeleton",
+    async () => ({ skeletonShown: await skeleton.isVisible() }),
+    "dark",
+  );
+  await page.unroute(`**${treePath}`);
+  await page.unroute("**/_next/**/*.js");
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
 
   const opener = page.getByRole("button", { name: "Delete account", exact: true });
   for (const viewport of [DESKTOP, PHONE]) {
@@ -1264,22 +1363,27 @@ test("saves the sign-in and account states for the UI review", async ({ page }) 
     await page.goto("/account");
     await expect(opener).toBeVisible();
     await settle(page, page.getByRole("main"));
-    await capture("account", "Opened /account", "Stored data and Delete account shown");
+    await capture("account", "Opened /account", "Appearance, Your data and Delete account shown");
   }
 
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
   await page.setViewportSize(DESKTOP);
   await opener.click();
   const dialog = page.getByRole("alertdialog");
   const confirm = dialog.getByRole("button", { name: "Delete my account" });
   await expect(confirm).toBeDisabled();
-  await capture("account-delete-confirm", 'Clicked "Delete account"', "Delete button disabled");
+  await capture("account-delete-confirm", 'Clicked "Delete account"', "Delete button disabled", focused, "dark");
 
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
   await dialog.getByLabel("Type DELETE to confirm").fill("DELETE");
   await confirm.click();
   await page.waitForURL(/\/\?account=deleted$/);
   await expect(
     page.getByRole("status").filter({ hasText: "have been deleted" }),
   ).toBeVisible();
+  // The landing's live tree: its map is visible and its loading text is gone.
+  await expect(page.getByText("Loading the map")).toHaveCount(0);
+  await expect(page.locator(".react-flow").first()).toBeVisible();
   await capture("account-deleted", "Confirmed the deletion", "Signed out, confirmation shown");
 
   const manifest = path.join(OUT_DIR, "manifest.json");
@@ -1296,9 +1400,13 @@ test("saves the sign-in and account states for the UI review", async ({ page }) 
 /** The public pages (signed out) and the unchanged signed-in Dashboard. */
 const PUBLIC_STATES = [
   "landing-hero",
+  "landing-hero-light",
   "landing-full",
-  "landing-look-inside",
+  "landing-read-768",
+  "landing-tree-selected-1440",
   "landing-graph-loading",
+  "landing-phone-375",
+  "landing-phone-375-full",
   "demo-tree-graph",
   "demo-tree-list",
   "demo-skill",
@@ -1324,12 +1432,13 @@ test("saves the public page states for the UI review", async ({ page }) => {
     element?: Locator,
   ) {
     const { width, height } = page.viewportSize()!;
-    const file = saved.has(state) ? `${state}-${width}.png` : `${state}.png`;
+    const first = !saved.has(state);
+    const file = first ? `${state}.png` : `${state}-${width}.png`;
     saved.add(state);
     const options = { path: path.join(OUT_DIR, file), animations: "disabled" } as const;
     if (element) await element.screenshot(options);
     else await page.screenshot({ ...options, fullPage });
-    captures.push({
+    const entry = {
       file,
       state,
       label: `${state}, ${width}×${height}`,
@@ -1342,44 +1451,56 @@ test("saves the public page states for the UI review", async ({ page }) => {
           .length,
       })),
       result,
-    });
-  }
-
-  /** Scrolls each lazy image into view and waits for it, then returns to the top. */
-  async function loadImages() {
-    for (const image of await page.locator("main img").all()) {
-      await image.scrollIntoViewIfNeeded();
-      await expect
-        .poll(() => image.evaluate((el) => (el as HTMLImageElement).naturalWidth), {
-          timeout: 30_000,
-        })
-        .toBeGreaterThan(0);
-    }
-    await page.evaluate(() => window.scrollTo(0, 0));
+    };
+    captures.push(entry);
+    // The light twin of the desktop first screen.
+    if (first && !element && !fullPage) await saveLightTwin(page, state, entry, captures);
   }
 
   const node = page.getByTestId("skill-node-running-python");
   for (const viewport of [DESKTOP, TABLET, PHONE]) {
     await page.setViewportSize(viewport);
     await page.goto("/");
-    await expect(node).toBeVisible();
-    await settle(page, node);
+    // The map on wider screens, the List on a phone.
+    const first = viewport === PHONE ? page.getByTestId("list-row-running-python") : node;
+    await expect(first).toBeVisible();
+    await settle(page, first);
+    if (viewport === PHONE) {
+      await page.emulateMedia({ colorScheme: "dark" });
+      await capture("landing-phone-375", "Opened / on a phone", "Headline and both actions");
+      await page.emulateMedia({ colorScheme: "light" });
+      await settle(page, first);
+      await capture("landing-phone-375-full", "The whole page on a phone", "The List", true);
+      continue;
+    }
     await capture("landing-hero", "Opened / signed out", "The first screen");
-    if (viewport !== TABLET) {
-      await loadImages();
-      await settle(page, node);
-      await capture("landing-full", "Scrolled the whole landing page", "Every section", true);
-      await capture(
-        "landing-look-inside",
-        'Scrolled to "A look inside"',
-        "Screenshots with captions",
-        false,
-        page.getByRole("region", { name: "A look inside" }),
-      );
+    if (viewport === TABLET) {
+      await page.emulateMedia({ colorScheme: "light" });
+      const read = page.getByRole("main").locator(".landing-read");
+      await read.scrollIntoViewIfNeeded();
+      await expect(page.getByTestId("reading-skill-node")).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      await capture("landing-read-768", "Scrolled to Reading a Skill", "Labels beside their parts");
+      await page.emulateMedia({ colorScheme: "dark" });
+    }
+    if (viewport === DESKTOP) {
+      await page.emulateMedia({ colorScheme: "light" });
+      await settle(page, first);
+      await capture("landing-full", "The whole landing page", "Every section", true);
+      await page.emulateMedia({ colorScheme: "dark" });
+      await settle(page, first);
+      await node.getByRole("button").click();
+      await expect(
+        page.getByTestId("inspector").getByRole("link", { name: "Read the Lesson" }),
+      ).toBeVisible();
+      await settle(page, first);
+      await capture("landing-tree-selected-1440", "Selected a Skill in the live tree", "Inspector");
     }
   }
 
-  // Still on the phone. Scripts wait, so the loading placeholder stays on screen.
+  // Scripts wait, so the loading placeholder stays on screen (1440, light).
+  await page.setViewportSize(DESKTOP);
+  await page.emulateMedia({ colorScheme: "light" });
   let release = () => {};
   const released = new Promise<void>((resolve) => (release = resolve));
   await page.route(/\.js(\?|$)/, async (route) => {
@@ -1387,30 +1508,48 @@ test("saves the public page states for the UI review", async ({ page }) => {
     await route.continue();
   });
   await page.goto("/", { waitUntil: "commit" });
-  const placeholder = page.getByText("Loading the graph…");
+  const placeholder = page.getByText("Loading the map…");
   await expect(placeholder).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
-  await placeholder.evaluate((el) => el.scrollIntoView({ block: "center" }));
   await capture("landing-graph-loading", "Opened / with scripts held", "Loading placeholder");
   release();
   await page.unrouteAll({ behavior: "wait" });
+  await page.emulateMedia({ colorScheme: "dark" });
 
   for (const viewport of [DESKTOP, PHONE]) {
     await page.setViewportSize(viewport);
     await page.goto("/demo");
-    await page.getByRole("button", { name: "Graph view" }).click();
+    await page.getByRole("button", { name: "Map", exact: true }).click();
     await expect(node).toBeVisible();
     await settle(page, node);
-    await page.getByRole("button", { name: "Show whole tree" }).click();
+    await page.getByRole("group", { name: "Map controls" }).getByRole("button", { name: "Fit" }).click();
     await page.evaluate(() => window.scrollTo(0, 0));
     await settle(page, node);
-    await capture("demo-tree-graph", "Graph view, Show whole tree", "Whole tree shown", true);
+    // A Skill selected: the inspector reads "Read the Lesson" and nothing writes.
+    await node.getByRole("button").click();
+    await expect(
+      page.getByTestId("inspector").getByRole("link", { name: "Read the Lesson" }),
+    ).toBeVisible();
+    await settle(page, node);
+    await capture(
+      "demo-tree-graph",
+      "Map view, a Skill selected",
+      "Whole tree shown, Skill selected",
+      true,
+    );
   }
 
+  // The demo's List on a phone, in the light theme.
+  await page.setViewportSize(PHONE);
+  await page.emulateMedia({ colorScheme: "light" });
   await page.goto("/demo");
+  await expect(page.locator(".tree-list")).toBeVisible();
   await settle(page, page.getByRole("main"));
-  await capture("demo-tree-list", "Opened /demo", "List view", true);
+  await capture("demo-tree-list", "Opened /demo on a phone", "List view", true);
+  await page.emulateMedia({ colorScheme: "dark" });
 
+  // The demo's Skill page is captured in the light theme.
+  await page.emulateMedia({ colorScheme: "light" });
   for (const viewport of [DESKTOP, PHONE]) {
     await page.setViewportSize(viewport);
     await page.goto("/demo/skills/running-python");
@@ -1418,13 +1557,20 @@ test("saves the public page states for the UI review", async ({ page }) => {
     await settle(page, page.getByRole("main"));
     await capture("demo-skill", "Opened a demo Skill", "Lesson and questions, no submit", true);
   }
+  await page.emulateMedia({ colorScheme: "dark" });
 
-  for (const viewport of [DESKTOP, PHONE]) {
+  // The notice is captured dark on the desktop and light on the phone.
+  for (const [viewport, scheme] of [
+    [DESKTOP, "dark"],
+    [PHONE, "light"],
+  ] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
     await page.setViewportSize(viewport);
     await page.goto("/privacy");
     await settle(page, page.getByRole("main"));
-    await capture("privacy", "Opened /privacy", "Privacy notice shown", true);
+    await capture("privacy", "Opened /privacy", "Reading column and contents list", true);
   }
+  await page.emulateMedia({ colorScheme: "dark" });
 
   await page.setViewportSize(DESKTOP);
   await page.goto("/sign-in");
@@ -1442,4 +1588,178 @@ test("saves the public page states for the UI review", async ({ page }) => {
   expect(readdirSync(OUT_DIR)).toEqual(
     expect.arrayContaining([...PUBLIC_STATES.map((state) => `${state}.png`), "manifest.json"]),
   );
+});
+
+/** The app shell: the sidebar open, as a rail and on a phone, and the public header. */
+const SHELL_STATES = [
+  "header-signed-in",
+  "header-signed-in-light",
+  "header-account-open",
+  "sidebar-rail-1440",
+  "sidebar-rail-1024",
+  "shell-phone-375",
+  "dashboard-returning-375",
+  "shell-phone-375-menu-open",
+  "public-header-1440",
+  "public-header-375",
+] as const;
+
+// Declared last: it adds to the folder and manifest too. It signs in as a test user
+// of its own, with three Adventures.
+test("saves the app shell states for the UI review", async ({ page }) => {
+  test.setTimeout(180_000);
+  await page.context().clearCookies();
+  await page.emulateMedia({ reducedMotion: "reduce", colorScheme: "dark" });
+  mkdirSync(OUT_DIR, { recursive: true });
+  const captures: object[] = [];
+  const sidebarKey = "skillforge-sidebar";
+
+  async function capture(state: (typeof SHELL_STATES)[number], action: string, result: string) {
+    const { width, height } = page.viewportSize()!;
+    const file = `${state}.png`;
+    await page.screenshot({ path: path.join(OUT_DIR, file), animations: "disabled" });
+    captures.push({
+      file,
+      state,
+      label: `${state}, ${width}×${height}`,
+      viewport: `${width}x${height}`,
+      journey: JOURNEY,
+      action,
+      measurements: await page.evaluate(() => {
+        const aside = document.querySelector("#shell-sidebar")?.getBoundingClientRect();
+        return {
+          horizontalOverflowPx: document.documentElement.scrollWidth - window.innerWidth,
+          sidebarWidthPx: aside?.width,
+          visibleH1s: [...document.querySelectorAll("h1")]
+            .filter((h) => h.getClientRects().length > 0)
+            .map((h) => h.textContent),
+        };
+      }),
+      result,
+    });
+  }
+
+  // Signed out: the public header and footer.
+  await page.setViewportSize(DESKTOP);
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.goto("/privacy");
+  await settle(page, page.getByRole("main"));
+  await capture("public-header-1440", "Opened /privacy signed out", "Public header and footer");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.setViewportSize(PHONE);
+  await page.goto("/");
+  await expect(page.locator("header").getByRole("link", { name: "Sign in" })).toBeVisible();
+  await settle(page, page.locator("header"));
+  await capture("public-header-375", "Opened / signed out at 375", "Header fits on one row");
+
+  // Signed in, with three Adventures.
+  await page.setViewportSize(DESKTOP);
+  await page.goto("/sign-in");
+  await submitTestSignIn(page, `shell-${Date.now().toString(36)}`);
+  await expect(page.locator("#shell-sidebar")).toBeVisible();
+  for (const title of ["Python Basics", "Sample: Git Basics", "Chess Basics"]) {
+    await page.goto("/");
+    await startStarterTree(page, title);
+  }
+  await page.evaluate((key) => localStorage.removeItem(key), sidebarKey);
+  await page.goto("/");
+  await expect(page.locator("#shell-sidebar").getByRole("list", { name: "Adventures" })).toBeVisible();
+  await settle(page, page.getByRole("main"));
+  // The Continue panel holds the Chess miniature (the last Adventure started).
+  await expect(page.getByTestId("continue-panel").getByTestId("tree-miniature")).toBeVisible();
+  await capture(
+    "header-signed-in",
+    "Opened the Dashboard at 1440",
+    "Sidebar open, Level block, Chess miniature in the Continue panel",
+  );
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.waitForTimeout(300);
+  await capture("header-signed-in-light", "The same, light theme", "Sidebar open, Level block");
+  await page.emulateMedia({ colorScheme: "dark" });
+
+  const control = page.locator("#shell-sidebar").getByRole("button", { name: /^Account menu/ });
+  await control.click();
+  await expect(page.locator("#shell-sidebar").getByRole("button", { name: "Sign out" })).toBeVisible();
+  await capture("header-account-open", "Clicked the account control", "Panel open");
+  await page.keyboard.press("Escape");
+
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.getByRole("button", { name: "Collapse sidebar" }).click();
+  await expect(page.getByRole("button", { name: "Expand sidebar" })).toBeVisible();
+  await page.waitForTimeout(300);
+  await capture("sidebar-rail-1440", "Clicked Collapse sidebar", "A 52 px rail");
+  await page.emulateMedia({ colorScheme: "dark" });
+
+  await page.evaluate((key) => localStorage.removeItem(key), sidebarKey);
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await page.goto("/");
+  await settle(page, page.getByRole("main"));
+  await capture("sidebar-rail-1024", "Opened the Dashboard at 1024", "Starts as a rail");
+
+  await page.setViewportSize(PHONE);
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.goto("/");
+  await settle(page, page.getByRole("main"));
+  await capture("shell-phone-375", "Opened the Dashboard at 375", "Top bar with Menu and Level ring");
+  // The same page is Home for a returning Learner: the Continue panel comes first.
+  await expect(page.getByTestId("continue-panel")).toBeVisible();
+  await capture(
+    "dashboard-returning-375",
+    "Opened Home at 375 with three Adventures, light theme",
+    "Continue panel first, then the Adventures",
+  );
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.getByRole("button", { name: "Menu" }).click();
+  await expect(page.getByRole("dialog", { name: "Menu" })).toBeVisible();
+  await capture("shell-phone-375-menu-open", "Clicked Menu", "Overlay open over a backdrop");
+
+  const manifest = path.join(OUT_DIR, "manifest.json");
+  const earlier: { state: string }[] = existsSync(manifest)
+    ? JSON.parse(readFileSync(manifest, "utf8")).captures
+    : [];
+  const kept = earlier.filter((e) => !(SHELL_STATES as readonly string[]).includes(e.state));
+  writeFileSync(manifest, `${JSON.stringify({ captures: [...kept, ...captures] }, null, 2)}\n`);
+  expect(readdirSync(OUT_DIR)).toEqual(
+    expect.arrayContaining([...SHELL_STATES.map((state) => `${state}.png`), "manifest.json"]),
+  );
+});
+
+// Declared last: it adds to the folder and manifest too. It removes the Adventures in the
+// browser tests' database, then Conquers one Adventure straight in the database.
+test("saves Home with every Adventure Conquered for the UI review", async ({ page }) => {
+  test.setTimeout(120_000);
+  mkdirSync(OUT_DIR, { recursive: true });
+  await page.emulateMedia({ reducedMotion: "reduce", colorScheme: "dark" });
+  await page.setViewportSize(DESKTOP);
+  await deleteAdventures();
+  await page.goto("/");
+  const treeUrl = await startStarterTree(page, "Python Basics");
+  const adventureId = new URL(treeUrl).pathname.split("/").pop()!;
+  await completeSkills(
+    adventureId,
+    pythonBasics.outline.skills.map((_, position) => [position, "verified"]),
+  );
+  await completeBossQuest(adventureId);
+  await page.goto("/");
+  await settle(page, page.getByRole("main"));
+  await expect(page.getByTestId("continue-panel")).toContainText("Every Adventure is Conquered");
+  await page.mouse.move(1, 1);
+  const file = "dashboard-all-conquered-1440.png";
+  await page.screenshot({ path: path.join(OUT_DIR, file), animations: "disabled", fullPage: true });
+  const entry = {
+    file,
+    state: "dashboard-all-conquered-1440",
+    label: "Home with every Adventure Conquered, 1440×900",
+    viewport: "1440x900",
+    journey: JOURNEY,
+    action: "Conquered the only Adventure, then opened Home",
+    measurements: await measureScreen(page),
+  };
+  const manifest = path.join(OUT_DIR, "manifest.json");
+  const earlier: { state: string }[] = existsSync(manifest)
+    ? JSON.parse(readFileSync(manifest, "utf8")).captures
+    : [];
+  const kept = earlier.filter((e) => e.state !== entry.state);
+  writeFileSync(manifest, `${JSON.stringify({ captures: [...kept, entry] }, null, 2)}\n`);
+  await deleteAdventures();
 });

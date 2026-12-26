@@ -1,14 +1,18 @@
-import Link from "next/link";
+"use client";
 
-/** On every page of the example Adventure: what it is, and how to play. */
+import Link from "next/link";
+import { useSkillSelected } from "../adventures/[adventureId]/tree/selection-context";
+
+/**
+ * One quiet line on every page of the example Adventure: what it is, and how to play. While
+ * a Skill is selected the inspector's action is the primary one, so this link is secondary.
+ */
 export function ReadOnlyNotice() {
+  const selected = useSkillSelected();
   return (
-    <aside aria-label="About this example" className="card demo-notice">
-      <p>
-        <strong>Read-only example.</strong> Look around freely. Nothing here can be submitted or
-        saved.
-      </p>
-      <Link href="/sign-in" className="btn btn-primary">
+    <aside aria-label="About this example" className="demo-notice">
+      <p>Example Skill Tree, read-only. Sign in to build your own.</p>
+      <Link href="/sign-in" className={`btn ${selected ? "btn-secondary" : "btn-primary"}`}>
         Sign in to play
       </Link>
     </aside>

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTransition } from "react";
+import { Message } from "./message";
 
 /**
  * Shown in place of a Lesson and Quest (or a Boss Quest) whose content could
@@ -30,37 +31,42 @@ export function NotGenerated({
     <section
       role="alert"
       aria-labelledby="not-generated-heading"
-      className="card quest-section"
+      className="quest-section not-generated"
     >
       <h2 id="not-generated-heading">Not generated yet</h2>
       {aiAvailable ? (
         <>
-          <p>
-            The {what} could not be generated right now. {message}
-          </p>
-          <p>You can try again, or go back and open another Skill.</p>
-          <button
-            type="button"
-            className="btn btn-primary self-start"
-            disabled={pending}
-            onClick={() => startTransition(() => router.refresh())}
+          <Message
+            tone="error"
+            live={null}
+            title={`The ${what} could not be generated right now`}
+            action={
+              <button
+                type="button"
+                className="btn btn-primary mt-3"
+                disabled={pending}
+                onClick={() => startTransition(() => router.refresh())}
+              >
+                {pending ? "Trying again…" : "Try again"}
+              </button>
+            }
           >
-            {pending ? "Trying again…" : "Try again"}
-          </button>
+            {message}
+          </Message>
         </>
       ) : (
         <>
-          {pausedMessage ? (
-            <p>{pausedMessage}</p>
-          ) : (
-            <p>
-              AI is unavailable: generating the {what} needs an AI provider, and none is set
-              up.
-            </p>
-          )}
-          <Link href={`/adventures/${adventureId}`} className="btn btn-primary self-start">
-            Back to the Skill Tree
-          </Link>
+          <Message
+            tone="warning"
+            title={pausedMessage ? "AI is paused" : "AI is unavailable"}
+            action={
+              <Link href={`/adventures/${adventureId}`} className="btn btn-primary mt-3">
+                Back to the Skill Tree
+              </Link>
+            }
+          >
+            {pausedMessage ?? `Generating the ${what} needs an AI provider, and none is set up.`}
+          </Message>
         </>
       )}
     </section>

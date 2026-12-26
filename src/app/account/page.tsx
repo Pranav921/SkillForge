@@ -1,14 +1,16 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
-import { ACCOUNT_REMOVAL_INCOMPLETE_MESSAGE } from "@/lib/account";
 import { APP_NAME, pageTitle } from "@/lib/app-info";
 import { loadAuthConfig } from "@/server/auth/config";
 import { signInPath } from "@/server/auth/next-path";
 import { getSignedInUser, getUseCaseContext } from "@/server/context";
 import { requireRuntimeConfig } from "@/server/runtime-config";
 import { getAccountSummary } from "@/server/use-cases/account";
+import { Message } from "../message";
 import { SignOutForm } from "../sign-out-form";
+import { AccountSkeleton } from "../skeletons";
+import { ThemeSwitch } from "../theme-switch";
 import { DeleteAccount } from "./delete-account";
 
 export const metadata: Metadata = { title: pageTitle("Account") };
@@ -17,9 +19,8 @@ const PROVIDER_NAMES: Record<string, string> = { google: "Google", github: "GitH
 
 export default function AccountPage({ searchParams }: PageProps<"/account">) {
   return (
-    <main className="flex flex-1 flex-col items-start gap-4 p-8">
-      <h1>Account</h1>
-      <Suspense fallback={<p>Loading your account…</p>}>
+    <main className="page-narrow flex flex-1 flex-col items-start gap-8 p-8 max-sm:p-4">
+      <Suspense fallback={<AccountSkeleton />}>
         <AccountDetails searchParams={searchParams} />
       </Suspense>
     </main>
@@ -45,22 +46,48 @@ async function AccountDetails({
         : "Unknown";
   return (
     <>
-      {error === "removal" && <p role="alert" className="notice-error">{ACCOUNT_REMOVAL_INCOMPLETE_MESSAGE}</p>}
-      <p>Signed in as {user.name}.</p>
-      <SignOutForm className="btn btn-secondary" />
-      <section aria-labelledby="stored-heading" className="card flex flex-col gap-3">
-        <h2 id="stored-heading">What {APP_NAME} stores</h2>
-        <dl className="grid grid-cols-[auto_auto] justify-start gap-x-4 gap-y-1">
+      <div className="page-section">
+        <h1 className="t-page">Account</h1>
+        {error === "removal" && (
+          <Message tone="error" title="Your sign-in account wasn't removed">
+            Your learning data is gone; choose Delete account again to finish.
+          </Message>
+        )}
+        <p>Signed in as {user.name}.</p>
+        <SignOutForm className="btn btn-secondary" />
+      </div>
+      <section aria-labelledby="appearance-heading" className="page-section">
+        <h2 id="appearance-heading" className="t-section">
+          Appearance
+        </h2>
+        <p className="text-muted">System follows your device. Light and Dark stay in this browser.</p>
+        <ThemeSwitch labelledBy="appearance-heading" />
+      </section>
+      <section aria-labelledby="stored-heading" className="page-section">
+        <h2 id="stored-heading" className="t-section">
+          Your data
+        </h2>
+        <p className="text-muted">What {APP_NAME} stores for your account.</p>
+        <dl className="stored-list">
           <dt className="text-muted">Adventures</dt>
           <dd data-testid="stored-adventures">{summary.value.adventureCount}</dd>
           <dt className="text-muted">Sign-in provider</dt>
           <dd data-testid="stored-provider">{provider}</dd>
         </dl>
-        <p className="text-sm text-muted">
+        <p className="text-muted">
           With each Adventure: its Skill Tree, Quests, your Attempts and your Completions.
         </p>
       </section>
-      <DeleteAccount />
+      <section aria-labelledby="delete-heading" className="page-section">
+        <h2 id="delete-heading" className="t-section">
+          Delete account
+        </h2>
+        <p className="danger-note">
+          This removes your Adventures, Attempts, Completions and XP, and your sign-in account. It
+          can&apos;t be undone.
+        </p>
+        <DeleteAccount />
+      </section>
     </>
   );
 }

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, useTransition, type RefObject } from "react";
 import { Pencil } from "lucide-react";
 import { editSkillAction } from "./actions";
+import { Message } from "./message";
 
 const MAX_NAME_LENGTH = 80;
 const MAX_DESCRIPTION_LENGTH = 500;
@@ -54,7 +55,7 @@ export function SkillEditForm({
           focusNext.current = nameFieldRef;
           setEditing(true);
         }}
-        className="btn btn-secondary btn-small self-start"
+        className="btn btn-ghost btn-small self-start"
       >
         <Pencil aria-hidden="true" size={14} />
         Edit Skill
@@ -86,9 +87,9 @@ export function SkillEditForm({
       }}
     >
       {error && (
-        <p role="alert" className="notice-error">
+        <Message tone="error" title="Not saved">
           {error}
-        </p>
+        </Message>
       )}
       <label className="flex flex-col gap-1">
         Skill name

@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { after, connection } from "next/server";
@@ -16,14 +15,15 @@ import {
 } from "@/server/use-cases/knowledge-quest";
 import { prefetchNextSkill } from "@/server/use-cases/prefetch-next-skill";
 import { LessonView, TaskText } from "./lesson-view";
-import { SkillStateLabel } from "../../../../skill-state";
+import { TermTip } from "../../../../term-tip";
 import { CompletionSummary, nextTargetFor } from "../../../../quest-summary";
 import { NotGenerated } from "../../../../not-generated";
-import { BackLink, QuestHeader } from "../../../../quest-header";
+import { PrerequisiteLine, SkillTitle, SkillTopBar } from "../../../../quest-header";
 import { SkillEditForm } from "../../../../skill-edit-form";
 import { LocalTime } from "../../../../local-time";
-import { TermTip } from "../../../../term-tip";
 import { AiContentNotice } from "../../../../ai-content-notice";
+import { Message } from "../../../../message";
+import { ReadingSkeleton } from "../../../../skeletons";
 import { PracticalForm } from "./practical-form";
 import { QuizForm } from "./quiz-form";
 import { RegenerateButton } from "./regenerate-button";
@@ -51,13 +51,16 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default function QuestPage({ params }: Props) {
   return (
-    <main className="quest-page flex flex-1 flex-col gap-6 p-8">
+    <main className="quest-page skill-page flex flex-1 flex-col gap-6 p-8">
       <Suspense
         fallback={
-          <p role="status" className="text-muted">
-            Loading this Skill… The first time a Skill in an Adventure built from a Goal is
-            opened, its Lesson and Quest are written for you, which can take up to 30 seconds.
-          </p>
+          <>
+            <Message tone="info" live="status" title="Loading this Skill…">
+              The first time a Skill in an Adventure built from a Goal is opened, its Lesson and
+              Quest are written for you, which can take up to 30 seconds.
+            </Message>
+            <ReadingSkeleton />
+          </>
         }
       >
         <Quest params={params} />
@@ -79,12 +82,19 @@ async function Quest({ params }: { params: Props["params"] }) {
   const opened = await openSkill(ctx, { skillId, adventureId }, { runtime });
   if (!opened.ok) notFound();
   const skill = opened.value;
-  const back = <BackLink href={`/adventures/${adventureId}`} />;
   // Name, description, Tier and XP for the header, for every state including Locked.
   const tree = await getAdventure(ctx, { adventureId });
   const editable = tree.ok
     ? tree.value.skills.find((s) => s.id === skillId)
     : undefined;
+  const adventureName = tree.ok ? tree.value.adventure.name : "Adventure";
+  // The map reopens with this Skill selected.
+  const backHref = `/adventures/${adventureId}?skill=${encodeURIComponent(skillId)}`;
+  const skillHref = (id: string) => `/adventures/${adventureId}/skills/${id}`;
+  const prerequisiteItems = (editable?.prerequisites ?? []).flatMap((id) => {
+    const p = tree.ok ? tree.value.skills.find((s) => s.id === id) : undefined;
+    return p ? [{ id, name: p.name, href: skillHref(id), state: p.state }] : [];
+  });
   // The Continue action's target: the next step once this Skill counts as Completed.
   const next = tree.ok
     ? nextTargetFor({
@@ -94,8 +104,17 @@ async function Quest({ params }: { params: Props["params"] }) {
         completingSkillId: skillId,
       })
     : null;
-  // One header for every state: name, description, state badge, Tier, XP reward
-  // and the small Edit Skill action.
+  // The Adventure's done/total Skills once this Skill counts as Completed (the same
+  // whether the page was rendered just before or just after the Completion).
+  const adventureProgress = tree.ok
+    ? {
+        done: tree.value.skills.filter((s) => s.state === "completed" || s.id === skillId).length,
+        total: tree.value.skills.length,
+      }
+    : undefined;
+  // The top bar and the title block, for every state: the bar holds the way back, the
+  // breadcrumb and the state line; the block holds the name, description, Tier (explained
+  // once, here, where it first appears) and the small Edit Skill action.
   const header = (
     title: string,
     state: "locked" | "available" | "completed",
@@ -103,63 +122,64 @@ async function Quest({ params }: { params: Props["params"] }) {
     /** Set when this page has a Quest section to jump to. */
     jump = false,
   ) => (
-    <QuestHeader
-      title={title}
-      description={editable?.description || undefined}
-      descriptionTestId="skill-description"
-      badge={<SkillStateLabel state={state} />}
-      facts={[
-        ...(questType
-          ? [questType === "practical" ? "Practical Quest" : "Knowledge Quest"]
-          : []),
-        ...(editable
-          ? [
-              <span key="tier" className="inline-flex items-center gap-1">
-                Tier {editable.tier}
-                <TermTip term="Tier" />
-              </span>,
-              `${editable.xp} XP reward`,
-            ]
-          : []),
-        ...(jump
-          ? [
-              <a key="jump" href="#quest-heading" className="quest-jump">
-                Go to the Quest
-              </a>,
-            ]
-          : []),
-      ]}
-      action={
-        editable && (
-          <SkillEditForm
-            skillId={skillId}
-            adventureId={adventureId}
-            name={editable.name}
-            description={editable.description}
-          />
-        )
-      }
-    />
+    <>
+      <SkillTopBar
+        backHref={backHref}
+        adventureName={adventureName}
+        skillName={title}
+        state={state}
+        tier={editable?.tier}
+        xp={editable?.xp}
+      />
+      <SkillTitle
+        title={title}
+        description={editable?.description || undefined}
+        facts={
+          <>
+            {questType && (questType === "practical" ? "Practical Quest" : "Knowledge Quest")}
+            {editable && (
+              <>
+                {questType && " · "}
+                <TermTip term="Tier">Tier</TermTip> {editable.tier} · {editable.xp} XP
+              </>
+            )}
+          </>
+        }
+        jump={
+          jump ? (
+            <a href="#quest-heading" className="quest-jump">
+              Go to the Quest
+            </a>
+          ) : undefined
+        }
+        action={
+          editable && (
+            <SkillEditForm
+              skillId={skillId}
+              adventureId={adventureId}
+              name={editable.name}
+              description={editable.description}
+            />
+          )
+        }
+      />
+    </>
   );
 
   if (skill.state === "locked") {
     return (
       <>
-        {back}
         {header(editable?.name ?? "Locked Skill", "locked", editable?.questType)}
-        <section aria-labelledby="prerequisites-heading" className="card quest-section">
-          <h2 id="prerequisites-heading">Prerequisites</h2>
-          <p>Complete these Prerequisites first:</p>
-          <ul className="flex flex-col gap-2">
-            {skill.prerequisites.map((p) => (
-              <li key={p.id}>
-                <Link href={`/adventures/${adventureId}/skills/${p.id}`} className="underline">
-                  {p.name}
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </section>
+        <p>Complete these Prerequisites first.</p>
+        <PrerequisiteLine
+          showState={false}
+          items={skill.prerequisites.map((p) => ({
+            id: p.id,
+            name: p.name,
+            href: skillHref(p.id),
+            state: tree.ok ? (tree.value.skills.find((s) => s.id === p.id)?.state ?? "locked") : "locked",
+          }))}
+        />
       </>
     );
   }
@@ -167,7 +187,6 @@ async function Quest({ params }: { params: Props["params"] }) {
   if (skill.state === "not_generated") {
     return (
       <>
-        {back}
         {header(skill.name, "available", editable?.questType)}
         <NotGenerated
           what="Lesson and Quest"
@@ -217,8 +236,8 @@ async function Quest({ params }: { params: Props["params"] }) {
 
   return (
     <>
-      {back}
       {header(skill.name, skill.state, skill.quest.type, true)}
+      <PrerequisiteLine items={prerequisiteItems} />
       <section aria-labelledby="lesson-heading" className="quest-section">
         <h2 id="lesson-heading">Lesson</h2>
         {tree.ok && tree.value.adventure.source === "generated" && <AiContentNotice />}
@@ -231,7 +250,7 @@ async function Quest({ params }: { params: Props["params"] }) {
               Practical Quest
             </h2>
             {aiQuest && <AiContentNotice />}
-            <div className="card lesson-prose" data-testid="quest-task">
+            <div className="lesson-prose" data-testid="quest-task">
               <TaskText task={skill.quest.task} />
             </div>
             {regenerate}
@@ -240,6 +259,7 @@ async function Quest({ params }: { params: Props["params"] }) {
               adventureId={adventureId}
               questVersionId={skill.quest.questVersionId}
               next={next}
+              adventureProgress={adventureProgress}
               completed={skill.state === "completed"}
               completionSummary={
                 skill.state === "completed" ? (
@@ -267,6 +287,7 @@ async function Quest({ params }: { params: Props["params"] }) {
               skillId={skill.skillId}
               adventureId={adventureId}
               next={next}
+              adventureProgress={adventureProgress}
               completionSummary={
                 skill.state === "completed" ? (
                   <CompletionSummary
@@ -304,7 +325,10 @@ async function Quest({ params }: { params: Props["params"] }) {
             <ul className="history-list" data-testid="attempt-history">
               {history.value.map((a) => (
                 <li key={a.id}>
-                  <LocalTime iso={a.date} /> · {a.score.correct} of {a.score.total} correct ·{" "}
+                  <span className="mono-meta">
+                    <LocalTime iso={a.date} />
+                  </span>{" "}
+                  · <span className="mono-meta">{a.score.correct} of {a.score.total}</span> correct ·{" "}
                   {a.passed ? "Passed" : "Not passed"}
                   {a.earlierVersion && " · earlier version"}
                 </li>

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowRight, Trophy } from "lucide-react";
+import { HomeSkeleton, NeutralLoading } from "./skeletons";
+import { Trophy } from "lucide-react";
 import { Suspense } from "react";
 import { connection } from "next/server";
 import { progressText } from "@/domain/progress-text";
@@ -8,7 +9,8 @@ import { APP_NAME, pageTitle } from "@/lib/app-info";
 import { getAiRuntime } from "@/server/ai/instance";
 import { FAILURE_MESSAGES } from "@/server/ai/pipeline";
 import { getSignedInUser, getUseCaseContext } from "@/server/context";
-import { getDashboard, type DashboardNextStep } from "@/server/use-cases/adventures";
+import { getRequestDashboard } from "@/server/dashboard";
+import { getAdventure } from "@/server/use-cases/adventures";
 import {
   listStarterTrees,
   type StarterTreeSummary,
@@ -16,56 +18,49 @@ import {
 import { startAdventureAction } from "./actions";
 import { AdventureControls } from "./adventure-controls";
 import { AdventuresSection } from "./adventures-section";
+import { AllConqueredPanel, ContinuePanel } from "./continue-panel";
+import { chooseContinuePanel } from "./continue-choice";
 import { GoalForm } from "./goal-form";
+import { goalRepeatsName } from "./goal-line";
 import { Landing } from "./landing";
-import { LocalDate, LocalTime } from "./local-time";
+import { LocalTime } from "./local-time";
 import { StartButton } from "./start-button";
 import { TermTip } from "./term-tip";
 
+const LANDING_TITLE = "Turn a Goal into a Skill Tree of Lessons and Quests";
+const LANDING_DESCRIPTION =
+  "Say what you want to learn and SkillForge lays it out as Skills that unlock in order, each with a Lesson to read and a Quest to pass.";
+
 export async function generateMetadata(): Promise<Metadata> {
   await connection();
-  return { title: (await getSignedInUser()) ? pageTitle("Your Adventures") : APP_NAME };
-}
-
-/** A Conquered Adventure has nothing to continue. */
-const REVIEW_LABEL = "Review the Skill Tree";
-
-function nextStepText(next: DashboardNextStep): string {
-  switch (next.kind) {
-    case "skill":
-      return `Recommended next: ${next.skillName}`;
-    case "boss":
-      return "Recommended next: the Boss Quest";
-    case "conquered":
-      return "You conquered this Adventure.";
-    case "none":
-      return "";
-  }
+  if (await getSignedInUser()) return { title: pageTitle("Home") };
+  return {
+    title: `${APP_NAME}: turn a Goal into a Skill Tree of Lessons and Quests`,
+    description: LANDING_DESCRIPTION,
+    openGraph: { title: LANDING_TITLE, description: LANDING_DESCRIPTION },
+  };
 }
 
 export default function Home({ searchParams }: PageProps<"/">) {
   return (
-    <main className="flex flex-1 flex-col gap-8 p-8">
-      <Suspense fallback={<p>Loading…</p>}>
+    <main className="flex flex-1 flex-col gap-8 p-8 max-sm:p-4">
+      <Suspense fallback={<NeutralLoading />}>
         <HomeBySignIn searchParams={searchParams} />
       </Suspense>
     </main>
   );
 }
 
-/** The Dashboard for a signed-in Learner; otherwise the public landing page. */
+/** Home for a signed-in Learner; otherwise the public landing page. */
 async function HomeBySignIn({ searchParams }: { searchParams: PageProps<"/">["searchParams"] }) {
   await connection();
   if (!(await getSignedInUser())) {
     return <Landing deleted={(await searchParams).account === "deleted"} />;
   }
   return (
-    <>
-      <h1 className="text-balance">Learn one Quest at a time</h1>
-      <Suspense fallback={<p>Loading Adventures…</p>}>
-        <AdventuresDashboard />
-      </Suspense>
-    </>
+    <Suspense fallback={<HomeSkeleton />}>
+      <AdventuresDashboard />
+    </Suspense>
   );
 }
 
@@ -73,7 +68,7 @@ async function AdventuresDashboard() {
   await connection();
   const ctx = await getUseCaseContext();
   const [dashboard, trees] = await Promise.all([
-    getDashboard(ctx),
+    getRequestDashboard(),
     listStarterTrees(ctx),
   ]);
   if (!dashboard.ok) throw new Error(dashboard.error.message);
@@ -81,85 +76,104 @@ async function AdventuresDashboard() {
   const aiRuntime = await getAiRuntime();
   const aiAvailable = aiRuntime.status.available;
   const pausedMessage = aiRuntime.config.settings.disabled ? FAILURE_MESSAGES.ai_paused : undefined;
-  const firstVisit = dashboard.value.adventures.length === 0;
+  const adventures = dashboard.value.adventures;
+  const firstVisit = adventures.length === 0;
+
+  // The most recently played Adventure that is not yet Conquered (the list is newest first).
+  const resumable = adventures.find((a) => !a.conquered);
+  const view = resumable ? await getAdventure(ctx, { adventureId: resumable.id }) : null;
+  const choice = chooseContinuePanel(view);
 
   const goalSection = (
     <section
+      id="new-adventure"
       aria-labelledby="goal-heading"
-      className={`card flex flex-col ${aiAvailable ? "gap-4" : "gap-3"}`}
+      className="home-section"
     >
       <h2 id="goal-heading">Build an Adventure from a Goal</h2>
-      <GoalForm
-        aiAvailable={aiAvailable}
-        pausedMessage={pausedMessage}
-        adventures={dashboard.value.adventures.map(({ id, name }) => ({ id, name }))}
-      />
-    </section>
-  );
-
-  return (
-    <>
-      {/* Pulled up under the h1, which it explains. */}
-      {firstVisit ? (
-        <Welcome aiAvailable={aiAvailable} />
+      {aiAvailable ? (
+        <GoalForm
+          aiAvailable
+          pausedMessage={pausedMessage}
+          secondarySubmit={choice.kind !== "none" && !firstVisit}
+          adventures={adventures.map(({ id, name }) => ({ id, name }))}
+        />
       ) : (
-        <p className="-mt-6 text-muted">
-          Work through an Adventure&apos;s Skill Tree, earn XP and beat its Boss Quest.
+        <p data-testid="goal-unavailable">
+          Building an Adventure from a Goal needs AI, which is unavailable.{" "}
+          <a href="#starter-trees-heading" className="underline">
+            Start from a Starter Tree
+          </a>
         </p>
       )}
-      {/* On a first visit there is nothing to list, and the welcome says where to start. */}
+    </section>
+  );
+  const treeList = trees.value;
+  const sharedDifficulty = treeList.every((t) => t.startingDifficulty === treeList[0]?.startingDifficulty);
+  const sharedCount = treeList.every((t) => t.skillCount === treeList[0]?.skillCount);
+  const shared = sharedDifficulty && sharedCount && treeList.length > 0;
+
+  return (
+    <div className="home">
+      {firstVisit ? (
+        <FirstVisit aiAvailable={aiAvailable} />
+      ) : (
+        <>
+          <h1 className="sr-only">Home</h1>
+          {choice.kind === "continue" && resumable ? (
+            <ContinuePanel adventure={resumable} view={choice.view} />
+          ) : choice.kind === "all-conquered" ? (
+            <AllConqueredPanel aiAvailable={aiAvailable} />
+          ) : null}
+        </>
+      )}
+      {/* On a first visit there is nothing to list, and the explanation says where to start. */}
       <AdventuresSection empty={firstVisit}>
         {!firstVisit && (
-          // Each card keeps its own height, so opening Rename leaves its neighbour as it is.
-          <ul className="grid items-start gap-4 md:grid-cols-2">
-            {dashboard.value.adventures.map((a) => (
-              <li key={a.id} className="card flex flex-col gap-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <Link href={`/adventures/${a.id}`} className="text-lg font-semibold underline">
+          <ul className="adv-list">
+            {adventures.map((a) => (
+              <li key={a.id} className="adv-row">
+                <div className="adv-row-main">
+                  <Link
+                    href={`/adventures/${a.id}`}
+                    className="adv-row-name underline"
+                    aria-describedby={`progress-${a.id}`}
+                  >
                     {a.name}
                   </Link>
-                  {a.conquered && (
-                    <span
-                      data-testid="conquered-badge"
-                      className="badge badge-completed"
-                    >
-                      <Trophy aria-hidden="true" size={16} />
-                      Conquered
-                    </span>
+                  {!goalRepeatsName(a.name, a.goal) && (
+                    <p className="adv-row-goal" title={a.goal}>
+                      {a.goal}
+                    </p>
                   )}
                 </div>
-                <div className="flex flex-col gap-1">
+                <div className="adv-row-progress">
                   <progress
                     className="meter"
                     aria-label={`Completion of ${a.name}`}
                     value={a.completionPercentage}
                     max={100}
                   />
-                  <p className="text-sm">
-                    {progressText(a)}
-                  </p>
+                  <span id={`progress-${a.id}`} className="mono">
+                    <span aria-hidden="true">
+                      {a.completedSkills}/{a.skillCount} Skills
+                    </span>
+                    <span className="sr-only">{progressText(a)}</span>
+                  </span>
                 </div>
-                <p className="text-sm text-muted">
-                  Started <LocalDate iso={a.startedAt} />
-                </p>
-                <p className="text-sm text-muted" data-testid="last-played">
-                  Last played <LocalTime iso={a.lastPlayedAt} />
-                </p>
-                <div className="mt-auto flex flex-wrap items-center gap-3">
-                  <Link
-                    href={`/adventures/${a.id}`}
-                    className="btn btn-primary"
-                    aria-label={
-                      a.conquered ? `${REVIEW_LABEL}: ${a.name}` : `Continue ${a.name}`
-                    }
-                    aria-describedby={`next-${a.id}`}
-                  >
-                    {a.conquered ? REVIEW_LABEL : "Continue"}
-                    <ArrowRight aria-hidden="true" size={16} />
-                  </Link>
-                  <p id={`next-${a.id}`} className="min-w-0 flex-1 basis-40">
-                    {nextStepText(a.next)}
-                  </p>
+                <div className="adv-row-meta">
+                  {a.conquered && (
+                    <span className="badge badge-completed" data-testid="conquered-badge">
+                      <Trophy aria-hidden="true" size={16} />
+                      Conquered
+                    </span>
+                  )}
+                  <span data-testid="last-played">
+                    Last played{" "}
+                    <span className="adv-row-time">
+                      <LocalTime iso={a.lastPlayedAt} />
+                    </span>
+                  </span>
                 </div>
                 <AdventureControls adventureId={a.id} name={a.name} />
               </li>
@@ -168,69 +182,59 @@ async function AdventuresDashboard() {
         )}
       </AdventuresSection>
       {aiAvailable && goalSection}
-      <section aria-labelledby="starter-trees-heading" className="flex flex-col gap-4">
+      <section aria-labelledby="starter-trees-heading" className="home-section">
         <h2 id="starter-trees-heading">Starter Trees</h2>
-        <ul className="grid gap-4 md:grid-cols-2">
-          {trees.value.map((t, index) => (
+        {shared ? (
+          <p className="text-muted">
+            Each tree has{" "}
+            <span className="whitespace-nowrap">
+              <span className="mono">{treeList[0].skillCount}</span> Skills
+            </span>{" "}
+            and starts at{" "}
+            <span className="whitespace-nowrap">
+              Starting Difficulty
+              <TermTip term="Starting Difficulty" />
+            </span>{" "}
+            {treeList[0].startingDifficulty}.
+          </p>
+        ) : null}
+        <ul className="starter-list">
+          {treeList.map((t) => (
             <StarterTreeCard
               key={t.id}
               tree={t}
-              explain={index === 0}
-              primary={firstVisit}
-              conquered={dashboard.value.adventures.some(
-                (a) => a.conquered && a.id === t.existingAdventure?.id,
-              )}
+              showDetails={!shared}
             />
           ))}
         </ul>
       </section>
       {/* Without AI, the working path comes first. */}
       {!aiAvailable && goalSection}
-    </>
+    </div>
   );
 }
 
 /** Shown while the Learner has no Adventures: what this is and how it works. */
-function Welcome({ aiAvailable }: { aiAvailable: boolean }) {
+function FirstVisit({ aiAvailable }: { aiAvailable: boolean }) {
+  const steps = [
+    aiAvailable
+      ? "Set a Goal, or pick a Starter Tree. Either gives you an Adventure: a Skill Tree of Skills to learn."
+      : "Pick a Starter Tree to get an Adventure: a Skill Tree of Skills to learn. Building from a Goal needs AI, which is unavailable.",
+    "Follow the Skill Tree. A Skill unlocks when the Skills it builds on are Completed.",
+    "Complete Quests to earn XP, then beat the Boss Quest to conquer the Adventure.",
+  ];
   return (
-    // Tighter on a phone, so the first Start button fits in the window.
-    <section aria-label="Welcome" className="welcome card -mt-4 flex flex-col gap-3 max-sm:-mt-5 max-sm:gap-2">
-      <p className="text-lg">
-        {APP_NAME} turns something you want to learn into an{" "}
-        {/* The help button follows the punctuation, so none of it wraps alone. */}
-        <span className="whitespace-nowrap">
-          Adventure:
-          <TermTip term="Adventure" />
-        </span>{" "}
-        a Skill Tree that you unlock as you go.
-      </p>
-      <ol className="grid list-decimal gap-2 pl-5 md:grid-cols-3 md:gap-8">
-        <li>
-          Choose a{" "}
-          <span className="whitespace-nowrap">
-            Starter Tree{!aiAvailable && "."}
-            <TermTip term="Starter Tree" />
-          </span>{" "}
-          {aiAvailable
-            ? "or describe a Goal."
-            : "Building from a Goal needs AI, which is unavailable."}
-        </li>
-        <li>
-          Each Skill has a Lesson and a Quest. Passing earns{" "}
-          <span className="whitespace-nowrap">
-            XP
-            <TermTip term="XP" />
-          </span>{" "}
-          and unlocks the next Skills.
-        </li>
-        <li>
-          Beat the{" "}
-          <span className="whitespace-nowrap">
-            Boss Quest
-            <TermTip term="Boss Quest" />
-          </span>{" "}
-          to conquer the Adventure.
-        </li>
+    <section aria-label="Welcome" className="home-section">
+      <h1 className="text-balance">{APP_NAME} turns a Goal into a Skill Tree you work through</h1>
+      <ol className="home-steps">
+        {steps.map((text, i) => (
+          <li key={text} className="home-step">
+            <span className="home-step-number" aria-hidden="true">
+              {i + 1}
+            </span>
+            <span>{text}</span>
+          </li>
+        ))}
       </ol>
     </section>
   );
@@ -238,56 +242,36 @@ function Welcome({ aiAvailable }: { aiAvailable: boolean }) {
 
 function StarterTreeCard({
   tree,
-  primary,
-  conquered,
-  explain,
+  showDetails,
 }: {
   tree: StarterTreeSummary;
-  /** Whether this card explains Starting Difficulty: one card does it for all. */
-  explain: boolean;
-  /** Whether the Learner's existing Adventure from this tree is Conquered. */
-  conquered: boolean;
-  /** False once the Learner has Adventures: their Continue is the strongest action. */
-  primary: boolean;
+  /** Whether the row says its own Starting Difficulty and Skill count (they differ between trees). */
+  showDetails: boolean;
 }) {
   const existing = tree.existingAdventure;
   return (
-    <li className="card">
-      <form action={startAdventureAction} className="flex h-full flex-col gap-3">
+    <li className="starter-row">
+      <form action={startAdventureAction} className="starter-row-form">
         <input type="hidden" name="starterTreeId" value={tree.id} />
-        <h3>{tree.title}</h3>
-        <p>{tree.description}</p>
-        <p className="text-sm text-muted">
-          <span className="starter-term whitespace-nowrap">
-            Starting Difficulty
-            {explain && <TermTip term="Starting Difficulty" />}:
-          </span>{" "}
-          {tree.startingDifficulty} · {tree.skillCount} Skills
-        </p>
-        {existing && (
-          <p id={`owned-${tree.id}`} className="text-sm font-semibold">
-            You already have this: {existing.name}
-          </p>
-        )}
-        <div className="mt-auto flex flex-wrap items-center gap-3">
-          {existing && (
-            <Link
-              href={`/adventures/${existing.id}`}
-              className="btn btn-secondary"
-              aria-label={
-                conquered ? `${REVIEW_LABEL}: ${existing.name}` : `Continue ${existing.name}`
-              }
-              aria-describedby={`owned-${tree.id}`}
-            >
-              {conquered ? REVIEW_LABEL : "Continue"}
-              <ArrowRight aria-hidden="true" size={16} />
-            </Link>
+        <div className="starter-row-main">
+          <h3>{tree.title}</h3>
+          <p className="text-sm text-muted">{tree.description}</p>
+          {showDetails && (
+            <p className="text-sm text-muted">
+              Starting Difficulty: {tree.startingDifficulty} ·{" "}
+              <span className="whitespace-nowrap">
+                <span className="mono">{tree.skillCount}</span> Skills
+              </span>
+            </p>
           )}
-          <StartButton className={primary ? "btn btn-primary" : "btn btn-secondary"}>
-            Start {tree.title}
-            {existing ? " again" : ""}
-          </StartButton>
         </div>
+        {existing && <p className="text-sm text-muted">You have this tree</p>}
+        <StartButton
+          className="btn btn-secondary"
+          label={existing ? `Start again ${tree.title}` : `Start ${tree.title}`}
+        >
+          {existing ? "Start again" : "Start"}
+        </StartButton>
       </form>
     </li>
   );

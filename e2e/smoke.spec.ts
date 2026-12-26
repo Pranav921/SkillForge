@@ -2,12 +2,11 @@ import { expect, test } from "@playwright/test";
 import { deleteAdventures } from "./delete-adventures";
 import { startStarterTree } from "./start-starter-tree";
 
-const TITLE = "Learn one Quest at a time";
+const TITLE = "SkillForge turns a Goal into a Skill Tree you work through";
 
-test("the Dashboard shows the app name in the header and one h1 of its own", async ({ page }) => {
+test("Home shows the app name in the sidebar and one h1 of its own", async ({ page }) => {
   await page.goto("/");
-  await expect(page.locator("header").getByRole("link", { name: "SkillForge" })).toBeVisible();
-  await expect(page.getByRole("heading", { level: 1, name: TITLE })).toBeVisible();
+  await expect(page.locator("aside").getByRole("link", { name: "SkillForge" })).toBeVisible();
   await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
 });
 
@@ -18,22 +17,26 @@ test("a first visit explains SkillForge and shows a Starter Tree to start", asyn
   await page.goto("/");
 
   const welcome = page.getByRole("region", { name: "Welcome" });
-  await expect(welcome).toContainText("SkillForge turns something you want to learn");
+  await expect(page.getByRole("heading", { level: 1, name: TITLE })).toBeVisible();
   await expect(welcome.getByRole("listitem")).toHaveText([
-    // This server has no AI, so the first step doesn't offer a Goal as if it worked.
-    "Choose a Starter Tree. Building from a Goal needs AI, which is unavailable.",
-    /Lesson and a Quest.*earns XP and unlocks the next Skills/,
-    /Boss Quest to conquer the Adventure/,
+    /^1\s*Pick a Starter Tree to get an Adventure.*Building from a Goal needs AI, which is unavailable\.$/,
+    /^2\s*Follow the Skill Tree/,
+    /^3\s*Complete Quests to earn XP/,
   ]);
+  // The explanation carries no "?" buttons: each term is explained in its line.
+  await expect(welcome.getByRole("button")).toHaveCount(0);
   await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
-  await expect(page).toHaveTitle("Your Adventures · SkillForge");
-  // No empty "Your Adventures" section comes before the Starter Trees.
+  await expect(page).toHaveTitle("Home · SkillForge");
+  // No Continue panel and no empty "Your Adventures" section.
+  await expect(page.getByTestId("continue-panel")).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Starter Trees" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Your Adventures" })).toHaveCount(0);
-  // The first Starter Tree can be started without scrolling.
   const start = page.getByRole("button", { name: "Start Python Basics" });
-  await expect(start).toBeInViewport({ ratio: 1 });
-  await expect(start).toHaveClass(/\bbtn-primary\b/);
+  await expect(start).toBeVisible();
+  await expect(start).toHaveClass(/\bbtn-secondary\b/);
+  // Without AI, Home has no primary button and no dead Goal form.
+  await expect(page.locator("main .btn-primary")).toHaveCount(0);
+  await expect(page.locator("main input:disabled, main button:disabled")).toHaveCount(0);
 
   await page.setViewportSize({ width: 375, height: 800 });
   await expect(welcome).toBeVisible();
@@ -41,35 +44,24 @@ test("a first visit explains SkillForge and shows a Starter Tree to start", asyn
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   );
   expect(overflow).toBeLessThanOrEqual(0);
-  await expect(start).toBeInViewport({ ratio: 1 });
-  // The heading wraps without leaving one word alone on its last line.
-  const lastLineWords = await page.getByRole("heading", { level: 1 }).evaluate((el) => {
-    const text = el.firstChild!;
-    const tops = [...text.textContent!.matchAll(/\S+/g)].map((word) => {
-      const range = document.createRange();
-      range.setStart(text, word.index);
-      range.setEnd(text, word.index + word[0].length);
-      return Math.round(range.getBoundingClientRect().top);
-    });
-    return tops.filter((top) => top === tops.at(-1)).length;
-  });
-  expect(lastLineWords).toBeGreaterThan(1);
 
-  // With an Adventure, one line replaces the welcome.
+  // With an Adventure, the Continue panel and the list replace the explanation.
   await startStarterTree(page, "Python Basics");
   await page.goto("/");
-  await expect(page.getByText("Work through an Adventure's Skill Tree")).toBeVisible();
   await expect(welcome).toHaveCount(0);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Home");
+  await expect(
+    page.getByTestId("continue-panel").getByRole("link", { name: /^Continue: / }),
+  ).toHaveClass(/\bbtn-primary\b/);
   await expect(
     page
       .getByRole("region", { name: "Your Adventures" })
-      .getByRole("link", { name: "Continue Python Basics", exact: true }),
-  ).toHaveClass(/\bbtn-primary\b/);
-  // The Starter Tree card's Continue names its Adventure too, as a secondary action.
+      .getByRole("link", { name: "Python Basics", exact: true }),
+  ).toBeVisible();
+  // The Starter Tree row has no second way in: the Continue panel and the Adventure row resume.
   const starterTrees = page.getByRole("region", { name: "Starter Trees" });
-  await expect(
-    starterTrees.getByRole("link", { name: "Continue Python Basics", exact: true }),
-  ).toHaveClass(/\bbtn-secondary\b/);
+  await expect(starterTrees.getByRole("link", { name: /^Continue / })).toHaveCount(0);
+  await expect(starterTrees).toContainText("You have this tree");
   await expect(
     starterTrees.getByRole("button", { name: "Start Chess Basics" }),
   ).toHaveClass(/\bbtn-secondary\b/);

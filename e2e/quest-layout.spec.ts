@@ -1,6 +1,8 @@
 import { type Page } from "@playwright/test";
 import { completeSkills, skillIdAt } from "./complete-skills";
 import { expect, test } from "./fixtures";
+import { openSkill } from "./open-skill";
+import { plainText } from "./quiz-text";
 import { startStarterTree } from "./start-starter-tree";
 import { chessBasics } from "@/domain/content/chess-starter-tree";
 import { pythonBasics } from "@/domain/content/python-starter-tree";
@@ -13,7 +15,7 @@ const LESSON = pythonBasics.skills["running-python"].lesson;
 async function openFirstSkill(page: Page) {
   await page.goto("/");
   await startStarterTree(page, TREE_TITLE);
-  await page.getByRole("link", { name: OUTLINE.name, exact: true }).click();
+  await openSkill(page, OUTLINE.name, { exact: true });
   await expect(page.getByRole("heading", { name: "Knowledge Quest" })).toBeVisible();
 }
 
@@ -37,12 +39,31 @@ test("Quest screen order: back link, Skill header, Lesson, Quest, Attempt histor
   const ys = [await top(back), await top(title), await top(lesson), await top(quest), await top(history)];
   expect(ys).toEqual([...ys].sort((a, b) => a - b));
 
-  // The header card: description, state badge, Tier and XP reward, and a small Edit action.
-  const header = page.locator(".quest-header");
+  // The 52 px top bar: the way back (reopening the map with this Skill selected), the
+  // breadcrumb, the state line and Tier · XP in mono.
+  const bar = page.getByTestId("skill-bar");
+  expect((await bar.boundingBox())!.height).toBe(52);
+  // Page chrome: the bar spans the whole page area, wider than the reading column.
+  const barBox = (await bar.boundingBox())!;
+  const pageBox = (await page.locator("main.skill-page").boundingBox())!;
+  expect(Math.abs(barBox.width - pageBox.width)).toBeLessThanOrEqual(1);
+  expect(barBox.width).toBeGreaterThan((await page.locator(".skill-title").boundingBox())!.width);
+  await expect(bar.getByRole("link", { name: "Back to Skill Tree" })).toHaveAttribute(
+    "href",
+    /^\/adventures\/[^/?]+\?skill=[^/]+$/,
+  );
+  await expect(bar.getByRole("navigation", { name: "Breadcrumb" })).toContainText(OUTLINE.name);
+  await expect(bar.locator("[data-state='available']")).toContainText("Available");
+  await expect(bar.locator(".mono-meta")).toHaveText(new RegExp(`^T${OUTLINE.tier} · \\d+ XP$`));
+  // The title block: description, Tier explained once in words, and a small Edit action.
+  const header = page.locator(".skill-title");
   await expect(header.getByTestId("skill-description")).toHaveText(OUTLINE.description);
-  await expect(header.locator("span.badge[data-state='available']")).toContainText("Available");
-  await expect(header).toContainText(`Tier ${OUTLINE.tier}`);
-  await expect(header).toContainText(/\d+ XP reward/);
+  await expect(header.locator(".skill-facts")).toHaveText(
+    new RegExp(`Tier ${OUTLINE.tier} · \\d+ XP$`),
+  );
+  // The definition is on the word Tier's explanation, not spelled out inline.
+  await expect(header).not.toContainText("harder");
+  await expect(header.getByRole("button", { name: "What is Tier?" })).toBeVisible();
   const edit = header.getByRole("button", { name: "Edit Skill" });
   expect((await edit.boundingBox())!.width).toBeLessThan(
     (await header.boundingBox())!.width / 2,
@@ -52,7 +73,7 @@ test("Quest screen order: back link, Skill header, Lesson, Quest, Attempt histor
   const objectives = page.getByTestId("learning-objectives");
   await expect(objectives).toBeVisible();
   for (const objective of LESSON.learningObjectives) {
-    await expect(objectives).toContainText(objective);
+    await expect(objectives).toContainText(plainText(objective));
   }
   expect(await top(objectives)).toBeLessThan(await top(page.getByTestId("lesson-body")));
   const further = page.getByTestId("further-study");
@@ -72,7 +93,7 @@ test("Quest screen order: back link, Skill header, Lesson, Quest, Attempt histor
   await page.keyboard.press("Shift+Tab");
   await expect(first).toBeFocused();
   await expect(option).toHaveCSS("outline-style", "solid");
-  await expect(page.getByRole("button", { name: "Submit Attempt" })).toHaveClass(/btn-primary/);
+  await expect(page.getByRole("button", { name: "Submit answers" })).toHaveClass(/btn-primary/);
 });
 
 test.describe("at desktop width", () => {
@@ -88,8 +109,11 @@ test.describe("at desktop width", () => {
       expect(Math.abs(other.width - body.width)).toBeLessThanOrEqual(1);
     }
     // Centred, so it is not a column beside an empty half of the page.
-    const pageWidth = await page.evaluate(() => document.documentElement.clientWidth);
-    expect(Math.abs(body.x - (pageWidth - body.x - body.width))).toBeLessThanOrEqual(2);
+    // Centred in the content area beside the sidebar.
+    const area = await page.locator(".shell-content").boundingBox();
+    const left = body.x - area!.x;
+    const right = area!.x + area!.width - body.x - body.width;
+    expect(Math.abs(left - right)).toBeLessThanOrEqual(2);
 
     // The average length of the full (not last) lines of the body's paragraphs.
     const lineLength = await page.getByTestId("lesson-body").evaluate((el) => {
@@ -149,7 +173,8 @@ test.describe("the Boss Quest at desktop width", () => {
     page,
   }) => {
     await openFirstSkill(page);
-    const skillMain = (await page.locator("main.quest-page:visible").boundingBox())!;
+    // The Skill page's reading column (its main is full width, under the full-width bar).
+    const skillMain = (await page.locator(".skill-title:visible").boundingBox())!;
     const adventurePath = new URL(page.url()).pathname.split("/skills/")[0];
     await completeSkills(
       adventurePath.split("/").pop()!,
@@ -158,16 +183,16 @@ test.describe("the Boss Quest at desktop width", () => {
 
     await page.goto(`${adventurePath}/boss`);
     await expect(page.getByTestId("capstone-task").locator("ol > li")).toHaveCount(5);
-    const main = (await page.locator("main.quest-page:visible").boundingBox())!;
-    expect(Math.abs(main.width - skillMain.width)).toBeLessThanOrEqual(1);
-    // Nothing in either part is wider than the column's content box (2rem padding).
+    const title = (await page.locator(".skill-title:visible").boundingBox())!;
+    expect(Math.abs(title.width - skillMain.width)).toBeLessThanOrEqual(1);
+    // Nothing in either part is wider than the column (the title block's width).
     for (const locator of [
-      page.locator(".quest-header:visible"),
+      page.locator(".skill-title:visible"),
       page.getByTestId("capstone-task"),
       page.locator("li.question-card:visible").first(),
       page.locator("label.option:visible").first(),
     ]) {
-      expect((await locator.boundingBox())!.width).toBeLessThanOrEqual(skillMain.width - 63);
+      expect((await locator.boundingBox())!.width).toBeLessThanOrEqual(skillMain.width + 1);
     }
     expect(await pageOverflow(page)).toBeLessThanOrEqual(0);
   });
@@ -184,6 +209,7 @@ test("a Locked Skill's page links each missing Prerequisite", async ({ page }) =
 
   await page.goto(lockedUrl);
   const section = page.getByRole("region", { name: "Prerequisites" });
+  await expect(section.locator("svg[data-icon]")).toHaveCount(missing.length);
   await expect(section.getByRole("link")).toHaveText(missing.map((s) => s.name));
   await section.getByRole("link", { name: missing[0].name, exact: true }).click();
   await expect(
@@ -200,6 +226,42 @@ test("a Locked Skill's page links each missing Prerequisite", async ({ page }) =
 
 test.describe("at phone width", () => {
   test.use({ viewport: { width: 375, height: 700 } });
+
+  test("one column: the top bar is one line, options and actions are 44 px tall", async ({
+    page,
+  }) => {
+    await openFirstSkill(page);
+    const bar = page.getByTestId("skill-bar");
+    expect((await bar.boundingBox())!.height).toBe(52);
+    expect(await bar.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+    // The phone bar says the state in words and leaves Tier · XP to the facts line.
+    await expect(bar.locator("[data-state='available']")).toContainText("Available");
+    await expect(bar.locator("[data-state='available']")).toBeVisible();
+    await expect(bar.locator(".mono-meta")).toBeHidden();
+    // "Go to the Quest" and "Edit Skill" share a row below the facts line.
+    const jump = page.getByRole("link", { name: "Go to the Quest" });
+    const edit = page.getByRole("button", { name: "Edit Skill" });
+    const jumpBox = (await jump.boundingBox())!;
+    const editBox = (await edit.boundingBox())!;
+    expect(jumpBox.height).toBeGreaterThanOrEqual(44);
+    expect(editBox.height).toBeGreaterThanOrEqual(44);
+    expect(Math.abs(jumpBox.y - editBox.y)).toBeLessThanOrEqual(2);
+    expect(await pageOverflow(page)).toBeLessThanOrEqual(0);
+    for (const width of [375, 320]) {
+      await page.setViewportSize({ width, height: 700 });
+      const box = (await bar.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(width);
+    }
+    await page.setViewportSize({ width: 375, height: 700 });
+    for (const option of await page.locator("label.option").all()) {
+      expect((await option.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    }
+    const submit = page.getByRole("button", { name: "Submit answers" });
+    await submit.scrollIntoViewIfNeeded();
+    expect((await submit.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await expect(page.getByRole("link", { name: "Back to Skill Tree" })).toBeVisible();
+  });
 
   test("a Lesson code block is monospace and scrolls inside its own box", async ({ page }) => {
     await openFirstSkill(page);
@@ -238,9 +300,9 @@ test("a Locked Boss Quest page shares the layout and says what is needed", async
   await expect(page.getByRole("heading", { level: 1, name: /Boss Quest/ })).toBeVisible();
   await expect(page.getByRole("link", { name: "Back to Skill Tree" })).toHaveAttribute(
     "href",
-    adventurePath,
+    `${adventurePath}?skill=boss-quest`,
   );
-  await expect(page.locator(".quest-header span.badge[data-state='locked']")).toBeVisible();
+  await expect(page.getByTestId("skill-bar").locator("[data-state='locked']")).toBeVisible();
   await expect(page.getByText("The Boss Quest is Locked.")).toBeVisible();
   await expect(page.getByText("Complete these Skills first:")).toBeVisible();
 });

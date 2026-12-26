@@ -54,21 +54,27 @@ export interface GraphLayout {
   nodes: LayoutNode[];
   /** One edge per Prerequisite, from the Prerequisite to the dependent Skill. */
   prerequisiteEdges: RoutedEdge[];
-  /** The Boss Quest sits one layer after the last Skill layer. */
+  /**
+   * The Boss Quest sits one layer after the last Skill layer, centred. It is the tree's
+   * end: no line leads to it (it needs every Skill Completed, which its text says).
+   */
   boss: { layer: number; x: number; y: number; height: number };
-  /** Edges from Skills nothing else depends on to the Boss Quest. */
-  bossEdges: RoutedEdge[];
 }
 
 export const LAYOUT_NODE_WIDTH = 280;
 /**
- * A node's height before it has been measured. Left to right, a node with many lines
- * is taller, so their ends stay apart.
+ * A node's height before it has been measured: room for a two-line title, a small gap
+ * and the state line, centred. Left to right, a node with many lines is taller, so their
+ * ends stay apart.
  */
-export const LAYOUT_NODE_HEIGHT = 74;
+export const LAYOUT_NODE_HEIGHT = 60;
 export const BOSS_ID = "boss-quest";
-/** The smallest gap between levels. Left to right it is wider, so lines can fan out. */
-const LEVEL_GAP = { "top-to-bottom": 24, "left-to-right": 60 } as const;
+/**
+ * The smallest gap between levels. Left to right it is wider, so lines can fan out. Top
+ * to bottom it is the space a shorter node gives back, so a level plus its gap stays
+ * 98 px and lines have room to turn.
+ */
+const LEVEL_GAP = { "top-to-bottom": 38, "left-to-right": 60 } as const;
 /** The least distance between two lines' ends on one node, and from an end to a corner. */
 const LINE_END_SPACING = 12;
 const LINE_END_INSET = 8;
@@ -77,7 +83,7 @@ const END_STEP = { "top-to-bottom": 24, "left-to-right": 14 } as const;
 /** Extra height, left to right, so the ends entering a node have room to move. */
 const END_ROOM = 40;
 /** The distance between the sideways runs of two lines in one gap. */
-const LINE_TRACK_SPACING = 8;
+export const LINE_TRACK_SPACING = 8;
 /** The room kept after a gap starts, and before it ends (more than an arrowhead). */
 const LINE_STUB = { "top-to-bottom": 7, "left-to-right": 12 } as const;
 const LINE_FINAL = { "top-to-bottom": 12, "left-to-right": 20 } as const;
@@ -90,6 +96,29 @@ const CORNER_RADIUS = 4;
 const SIBLING_GAP = { "top-to-bottom": 20, "left-to-right": 12 } as const;
 /** The room a line passing through a level reserves between its neighbours. */
 const LINE_SLOT = 8;
+
+/** How many other starting orders the ordering tries while crossings remain. */
+const RESTARTS = 5;
+
+/** A fixed, seeded generator (mulberry32), so the same tree always gets the same layout. */
+function seededRandom(seed: number): () => number {
+  let state = seed;
+  return () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function shuffled<T>(items: T[], random: () => number): T[] {
+  const out = [...items];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
 
 function prerequisitesWithin(skills: LayoutSkill[]): Map<string, string[]> {
   const ids = new Set(skills.map((s) => s.id));
@@ -152,16 +181,12 @@ export function layoutSkillTree(
   const edges: LayoutEdge[] = [];
   for (const s of skills)
     for (const p of prereqs.get(s.id)!) edges.push({ from: p, to: s.id });
-  const withDependents = new Set(edges.map((e) => e.from));
-  const toBoss: LayoutEdge[] = skills
-    .filter((s) => !withDependents.has(s.id))
-    .map((s) => ({ from: s.id, to: BOSS_ID }));
 
   // A line spanning several levels gets a placeholder in each level it crosses. The
   // placeholders are ordered with the Skills, and the line runs through their places.
   const segments: LayoutEdge[] = [];
   const placeholders = new Map<LayoutEdge, string[]>();
-  for (const e of [...edges, ...toBoss]) {
+  for (const e of edges) {
     const chain: string[] = [];
     for (let li = layerOf.get(e.from)! + 1; li < layerOf.get(e.to)!; li++) {
       const id = `line ${e.from} ${e.to} ${li}`;
@@ -186,8 +211,8 @@ export function layoutSkillTree(
    */
   const heights = new Map<string, number>(
     [...isNode].map((id) => {
-      const into = [...edges, ...toBoss].filter((e) => e.to === id).length;
-      const outOf = [...edges, ...toBoss].filter((e) => e.from === id).length;
+      const into = edges.filter((e) => e.to === id).length;
+      const outOf = edges.filter((e) => e.from === id).length;
       const span = (lines: number) => 2 * LINE_END_INSET + LINE_END_SPACING * (lines - 1);
       const needed = Math.max(span(outOf), into > 1 ? span(into) + END_ROOM : 0);
       const own = measured?.get(id) ?? LAYOUT_NODE_HEIGHT;
@@ -220,58 +245,108 @@ export function layoutSkillTree(
     return out;
   };
 
-  /** Fewer crossings first, then shorter sideways runs. */
+  /**
+   * Fewer crossings first, then fewer reserved places outside the Skills of their level
+   * (a line there runs outside the tree), then shorter sideways runs.
+   */
+  const outside = () =>
+    layers.reduce((sum, layer) => {
+      const first = layer.findIndex((id) => isNode.has(id));
+      const last = layer.length - 1 - [...layer].reverse().findIndex((id) => isNode.has(id));
+      return sum + layer.filter((id, i) => !isNode.has(id) && (i < first || i > last)).length;
+    }, 0);
   const score = () => {
     const x = across();
     return {
       order: layers.map((l) => [...l]),
       crossings: countCrossings(layerOf, segments, x),
+      outside: outside(),
       sideways: segments.reduce((sum, s) => sum + Math.abs(x.get(s.from)! - x.get(s.to)!), 0),
     };
   };
-  let best = score();
-  for (let pass = 0; pass < 8; pass++) {
-    const forward = pass % 2 === 0;
-    const order = forward ? layers.keys() : [...layers.keys()].reverse();
-    for (const li of order) {
-      const x = across();
-      const index = new Map(layers[li].map((id, i) => [id, i]));
-      const key = (id: string) => {
-        const neighbours = (forward ? before : after).get(id) ?? [];
-        if (neighbours.length === 0) return x.get(id)!;
-        return neighbours.reduce((sum, n) => sum + x.get(n)!, 0) / neighbours.length;
-      };
-      layers[li] = [...layers[li]].sort(
-        (a, b) => key(a) - key(b) || index.get(a)! - index.get(b)!,
-      );
-    }
-    const next = score();
-    const fewer = next.crossings - best.crossings;
-    if (fewer < 0 || (fewer === 0 && next.sideways < best.sideways)) best = next;
-  }
-  best.order.forEach((layer, li) => (layers[li] = layer));
-
-  // Then neighbours swap for as long as a swap strictly reduces the crossings.
+  const better = (a: ReturnType<typeof score>, b: ReturnType<typeof score>) =>
+    a.crossings - b.crossings || a.outside - b.outside || a.sideways - b.sideways;
+  /** What the swaps and moves reduce: crossings outrank any number of places outside. */
+  const cost = () => countCrossings(layerOf, segments, across()) * 1000 + outside();
   const swap = (layer: string[], i: number) => {
     [layer[i], layer[i + 1]] = [layer[i + 1], layer[i]];
   };
-  let crossings = best.crossings;
-  for (let improved = true; improved; ) {
-    improved = false;
-    for (const layer of layers) {
-      for (let i = 0; i + 1 < layer.length; i++) {
-        swap(layer, i);
-        const count = countCrossings(layerOf, segments, across());
-        if (count < crossings) {
-          crossings = count;
-          improved = true;
-        } else swap(layer, i);
+  /**
+   * Orders every level from a starting order: barycentre sweeps down and up (the current
+   * order wins ties), then, for as long as one strictly reduces the crossings, neighbours
+   * swap and an item moves to another place in its level.
+   */
+  const optimise = (start: string[][]) => {
+    start.forEach((layer, li) => (layers[li] = [...layer]));
+    let best = score();
+    for (let pass = 0; pass < 8; pass++) {
+      const forward = pass % 2 === 0;
+      const order = forward ? layers.keys() : [...layers.keys()].reverse();
+      for (const li of order) {
+        const x = across();
+        const index = new Map(layers[li].map((id, i) => [id, i]));
+        const key = (id: string) => {
+          const neighbours = (forward ? before : after).get(id) ?? [];
+          if (neighbours.length === 0) return x.get(id)!;
+          return neighbours.reduce((sum, n) => sum + x.get(n)!, 0) / neighbours.length;
+        };
+        layers[li] = [...layers[li]].sort(
+          (a, b) => key(a) - key(b) || index.get(a)! - index.get(b)!,
+        );
+      }
+      const next = score();
+      if (better(next, best) < 0) best = next;
+    }
+    best.order.forEach((layer, li) => (layers[li] = layer));
+
+    let lowest = cost();
+    for (let improved = true; improved; ) {
+      improved = false;
+      for (const layer of layers) {
+        for (let i = 0; i + 1 < layer.length; i++) {
+          swap(layer, i);
+          const now = cost();
+          if (now < lowest) {
+            lowest = now;
+            improved = true;
+          } else swap(layer, i);
+        }
+        for (let from = 0; from < layer.length; from++) {
+          for (let to = 0; to < layer.length; to++) {
+            if (to === from) continue;
+            const saved = [...layer];
+            const [item] = layer.splice(from, 1);
+            layer.splice(to, 0, item);
+            const now = cost();
+            if (now < lowest) {
+              lowest = now;
+              improved = true;
+            } else layer.splice(0, layer.length, ...saved);
+          }
+        }
       }
     }
+    return score();
+  };
+
+  // From the input order first; while crossings remain, from a few other starting orders
+  // (each level reversed, then shuffled by a fixed generator), keeping the first best.
+  const inputOrder = layers.map((l) => [...l]);
+  let result = optimise(inputOrder);
+  const random = seededRandom(1);
+  const restarts = [
+    inputOrder.map((l) => [...l].reverse()),
+    ...Array.from({ length: RESTARTS - 1 }, () => inputOrder.map((l) => shuffled(l, random))),
+  ];
+  for (const start of restarts) {
+    if (result.crossings === 0 && result.outside === 0) break;
+    const next = optimise(start);
+    if (better(next, result) < 0) result = next;
   }
+  result.order.forEach((layer, li) => (layers[li] = layer));
 
   const x = across();
-  const lines: Line[] = [...edges, ...toBoss].map((edge) => ({
+  const lines: Line[] = edges.map((edge) => ({
     edge,
     first: layerOf.get(edge.from)!,
     items: [edge.from, ...placeholders.get(edge)!, edge.to],
@@ -347,7 +422,6 @@ export function layoutSkillTree(
     ),
     prerequisiteEdges: edges.map((e) => routed.get(e)!),
     boss: { layer: bossLayer, ...place(BOSS_ID) },
-    bossEdges: toBoss.map((e) => routed.get(e)!),
   };
 }
 
@@ -390,8 +464,24 @@ function placeLineEnds(
           x.get(a.items[1])! - x.get(b.items[1])! || x.get(a.edge.to)! - x.get(b.edge.to)!,
       );
     const apart = step(length, leaving.length);
+    const centre = x.get(id)!;
+    const reach = length / 2 - LINE_END_INSET;
+    // A line to a node it overlaps leaves where it can come straight down onto it; the
+    // others are spread evenly across the node's edge.
+    const wanted = leaving.map((line, i) => {
+      const even = centre + (i - (leaving.length - 1) / 2) * apart;
+      const next = line.items[1];
+      const nextLength = edgeLength(next);
+      if (nextLength === undefined) return even;
+      const nextReach = nextLength / 2 - LINE_END_INSET;
+      const low = Math.max(centre - reach, x.get(next)! - nextReach);
+      const high = Math.min(centre + reach, x.get(next)! + nextReach);
+      return low <= high ? Math.min(Math.max(even, low), high) : even;
+    });
+    const starts =
+      leaving.length < 2 ? wanted : spaced(wanted, LINE_END_SPACING, centre - reach, centre + reach);
     leaving.forEach((line, i) => {
-      line.starts[0] = x.get(id)! + (i - (leaving.length - 1) / 2) * apart;
+      line.starts[0] = starts[i];
     });
   }
 
@@ -410,7 +500,21 @@ function placeLineEnds(
       const centre = x.get(id)!;
       const reach = length === undefined ? PLACE_NUDGE : length / 2 - LINE_END_INSET;
       const apart = step(length ?? 0, group.length);
-      const ideal = group.map((_, i) => centre + (i - (group.length - 1) / 2) * apart);
+      const even = group.map((_, i) => centre + (i - (group.length - 1) / 2) * apart);
+      // A line whose start lies over this node's edge comes straight down onto it (no
+      // sideways run, so no track); the others are spread evenly.
+      const ideal =
+        length === undefined
+          ? even
+          : spaced(
+              group.map(({ line, i }, n) => {
+                const start = line.starts[i];
+                return start >= centre - reach && start <= centre + reach ? start : even[n];
+              }),
+              LINE_END_SPACING,
+              centre - reach,
+              centre + reach,
+            );
       const blocked = (at: number, { edge }: Line) =>
         taken.some((t) => Math.abs(t - at) < LINE_CLEARANCE) ||
         entering.some(
@@ -443,6 +547,28 @@ function placeLineEnds(
       taken.push(...ends);
     }
   }
+}
+
+/**
+ * The whole-pixel positions nearest to `want` (least squares) that keep their order, are at
+ * least `gap` apart and stay inside `low` to `high`.
+ */
+function spaced(want: number[], gap: number, low: number, high: number): number[] {
+  // Without the spacing the positions would have to rise; pool the ones that do not.
+  const blocks: { sum: number; count: number }[] = [];
+  want.forEach((w, i) => {
+    blocks.push({ sum: w - i * gap, count: 1 });
+    while (blocks.length > 1) {
+      const b = blocks[blocks.length - 1];
+      const a = blocks[blocks.length - 2];
+      if (a.sum / a.count <= b.sum / b.count) break;
+      blocks.splice(-2, 2, { sum: a.sum + b.sum, count: a.count + b.count });
+    }
+  });
+  const last = Math.max(low, high - (want.length - 1) * gap);
+  return blocks
+    .flatMap((b) => Array.from({ length: b.count }, () => Math.round(b.sum / b.count)))
+    .map((q, i) => Math.min(Math.max(q, low), last) + i * gap);
 }
 
 /** The order of the sideways runs in one gap, nearest its start first, with few crossings. */
@@ -513,6 +639,22 @@ export function routeCurves(
   });
 }
 
+/**
+ * The SVG path of a routed line: the one shape the map and the Conquered miniature both
+ * draw, from the same layout's route.
+ */
+export function routedPath(
+  route: Omit<RoutedEdge, "from" | "to">,
+  direction: Direction,
+): string {
+  return [
+    `M ${route.source.x},${route.source.y}`,
+    ...routeCurves(route, direction).map(
+      ([, a, b, end]) => `C ${a.x},${a.y} ${b.x},${b.y} ${end.x},${end.y}`,
+    ),
+  ].join(" ");
+}
+
 /** The size of the box around every node of a layout. */
 export function layoutExtent(layout: GraphLayout): Size {
   const all = [...layout.nodes, layout.boss];
@@ -559,6 +701,9 @@ export const NEXT_STEP_MAX_ZOOM = 1.3;
 const NEXT_STEP_MARGIN = 12;
 /** Space kept around the whole tree. */
 const WHOLE_TREE_MARGIN = 18;
+/** A fitted zoom from this up snaps to 1 (whole pixels), if the tree keeps `SNAP_MARGIN`. */
+const SNAP_ZOOM = 0.95;
+const SNAP_MARGIN = 8;
 /** Extra space between the controls and a whole tree moved below them. */
 const COVERED_GAP = 8;
 /** The most empty canvas before the first level, or after the last. */
@@ -611,13 +756,35 @@ function coveredHeight(covered: Box[]): number {
  */
 export function wholeTreeView(boxes: Box[], canvas: Size, covered: Box[] = []): View {
   const all = around(boxes);
-  const below = (top: number): View => {
-    const height = canvas.height - top - WHOLE_TREE_MARGIN;
+  // Controls in the lower half (the map controls) take space from the bottom, not the top.
+  const upper = covered.filter((c) => c.y < canvas.height / 2);
+  const lower = covered.filter((c) => c.y >= canvas.height / 2);
+  const bottomInset = Math.max(
+    WHOLE_TREE_MARGIN,
+    ...lower.map((c) => canvas.height - c.y + COVERED_GAP),
+  );
+  const below = (top: number, inset = WHOLE_TREE_MARGIN): View => {
+    const height = canvas.height - top - inset;
     const zoom = Math.min(
       1,
       (canvas.width - 2 * WHOLE_TREE_MARGIN) / all.width,
       height / all.height,
     );
+    // A zoom just under 1 puts lines between pixels, which blurs them below 3:1. Snap to 1
+    // when the tree still fits there with at least `SNAP_MARGIN` left on each free side.
+    if (zoom >= SNAP_ZOOM && zoom < 1) {
+      const give = WHOLE_TREE_MARGIN - SNAP_MARGIN;
+      const top1 = top === WHOLE_TREE_MARGIN ? give : 0;
+      const bottom1 = inset === WHOLE_TREE_MARGIN ? give : 0;
+      const room = height + top1 + bottom1;
+      if (all.width <= canvas.width - 2 * SNAP_MARGIN && all.height <= room) {
+        return {
+          x: Math.round((canvas.width - all.width) / 2 - all.x),
+          y: Math.round(top - top1 + (room - all.height) / 2 - all.y),
+          zoom: 1,
+        };
+      }
+    }
     return {
       x: (canvas.width - all.width * zoom) / 2 - all.x * zoom,
       y: top + (height - all.height * zoom) / 2 - all.y * zoom,
@@ -627,7 +794,34 @@ export function wholeTreeView(boxes: Box[], canvas: Size, covered: Box[] = []): 
   const open = below(WHOLE_TREE_MARGIN);
   const hidden = boxes.some((b) => covered.some((c) => intersects(onCanvas(b, open), c)));
   if (!hidden) return open;
-  return below(Math.max(WHOLE_TREE_MARGIN, coveredHeight(covered) + COVERED_GAP));
+  const top = Math.max(WHOLE_TREE_MARGIN, coveredHeight(upper) + COVERED_GAP);
+  const moved = below(top, bottomInset);
+  const stillHidden = boxes.some((b) => covered.some((c) => intersects(onCanvas(b, moved), c)));
+  return stillHidden ? below(top) : moved;
+}
+
+/** The most empty canvas a clamped view leaves beyond the tree's edge (under 48 px). */
+const CLAMP_EMPTY = 40;
+
+/**
+ * A view kept inside the tree's bounds: in each dimension where the tree is larger than
+ * the canvas, no empty band wider than `CLAMP_EMPTY` shows beyond its edges; where it is
+ * smaller, it is centred.
+ */
+export function clampToTree(view: View, tree: Box[], canvas: Size): View {
+  const all = around(tree);
+  const axis = (at: number, start: number, size: number, room: number) => {
+    const length = size * view.zoom;
+    if (length <= room) return (room - length) / 2 - start * view.zoom;
+    const first = at + start * view.zoom;
+    const clamped = Math.min(CLAMP_EMPTY, Math.max(room - CLAMP_EMPTY - length, first));
+    return at + clamped - first;
+  };
+  return {
+    zoom: view.zoom,
+    x: axis(view.x, all.x, all.width, canvas.width),
+    y: axis(view.y, all.y, all.height, canvas.height),
+  };
 }
 
 /**
@@ -666,6 +860,8 @@ export function revealView(
   controls: Box[] = [],
 ): View | null {
   const margin = REVEAL_MARGIN;
+  const covered = controls.map((c) => withClearance(c, canvas));
+  // With the controls' clearance, so a focus ring (5 px around the box) is never under one.
   const shown = (boxes: Box[]) =>
     boxes.every((b) => {
       const r = onCanvas(b, current);
@@ -674,10 +870,9 @@ export function revealView(
         r.y >= margin &&
         r.x + r.width <= canvas.width - margin &&
         r.y + r.height <= canvas.height - margin &&
-        !controls.some((c) => intersects(r, c))
+        !covered.some((c) => intersects(r, c))
       );
     });
-  const covered = controls.map((c) => withClearance(c, canvas));
 
   /** The position at a zoom nearest to centred that shows every box clear of the controls. */
   const placed = (boxes: Box[], zoom: number): View | undefined => {

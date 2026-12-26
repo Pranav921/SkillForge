@@ -1,101 +1,83 @@
-import Image from "next/image";
 import Link from "next/link";
+import { BookOpen, GitBranch, LockOpen, Star } from "lucide-react";
+import { directUnlocks } from "@/domain/skill-path";
 import { ACCOUNT_DELETED_MESSAGE } from "@/lib/account";
-import { APP_NAME } from "@/lib/app-info";
-import aiLesson from "../../docs/screenshots/ai-lesson.png";
-import bossVictory from "../../docs/screenshots/boss-victory.png";
-import quizResult from "../../docs/screenshots/quiz-result.png";
-import skillTreeGraph from "../../docs/screenshots/skill-tree-graph.png";
-import { SkillGraph } from "./adventures/[adventureId]/skill-tree-views";
-import { DEMO_SKILL_BASE, exampleAdventure } from "./demo/example";
+import { skillActionLabel, skillStateLine } from "./adventures/[adventureId]/tree/view-model";
+import { StateIcon } from "./adventures/[adventureId]/tree/state-icon";
+import { exampleAdventure } from "./demo/example";
+import { Message } from "./message";
+import { LandingTree } from "./landing-tree";
+import { ReadingSkill } from "./reading-skill";
 
 const REPOSITORY_URL = "https://github.com/Pranav921/SkillForge";
 
 const STEPS = [
-  ["Goal", "Say what you want to learn, or pick a hand-written Starter Tree."],
-  ["Skill Tree", "You get an Adventure: Skills that unlock in Prerequisite order."],
-  ["Lessons and Quests", "Each Skill teaches with a Lesson and checks you with a Quest."],
-  ["XP, Levels, Boss Quest", "Earn XP, level up, then beat the Boss Quest to conquer it."],
-];
-
-/** Each is cropped to its content (in screenshot pixels, 4:3), so its text stays readable. */
-const SCREENSHOTS = [
-  {
-    image: skillTreeGraph,
-    alt: "A Python Basics Skill Tree with one Available Skill above Locked Skills",
-    caption: "Skills unlock in Prerequisite order",
-    crop: { x: 336, y: 320, width: 768 },
-  },
-  {
-    image: aiLesson,
-    alt: "An AI-written Lesson with its learning objectives and a notice about mistakes",
-    caption: "An AI-written Lesson",
-    crop: { x: 432, y: 416, width: 576 },
-  },
-  {
-    image: quizResult,
-    alt: "A Knowledge Quest result explaining why each chosen answer was incorrect",
-    caption: "A Knowledge Quest explains wrong answers",
-    crop: { x: 432, y: 24, width: 576 },
-  },
-  {
-    image: bossVictory,
-    alt: "A conquered Boss Quest awarding bonus XP and a new Level",
-    caption: "Conquering the Boss Quest",
-    crop: { x: 432, y: 372, width: 576 },
-  },
+  ["Set a Goal", "Say what you want to learn, or pick a hand-written Starter Tree."],
+  ["Follow the Skill Tree", "Skills unlock in Prerequisite order as you Complete the ones before."],
+  ["Complete Quests", "Each Skill has a Lesson and a Quest. Passing awards XP, and XP adds up to Levels."],
 ];
 
 /** `/` for a signed-out visitor. Static: no session, database or AI. */
 export function Landing({ deleted }: { deleted: boolean }) {
   const example = exampleAdventure();
-  return (
-    <>
-      {deleted && (
-        <p role="status" className="card">
-          {ACCOUNT_DELETED_MESSAGE}
-        </p>
-      )}
-      <div className="landing-hero">
-        <div className="flex flex-col items-start gap-4">
-          <h1 className="landing-title">{APP_NAME}</h1>
-          <p className="text-xl text-balance">
-            {APP_NAME} turns something you want to learn into an RPG-style Skill Tree of Lessons and
-            Quests that you unlock as you go.
-          </p>
-          <div className="flex flex-wrap gap-3">
-            <Link href="/sign-in" className="btn btn-primary">
-              Sign in to start
-            </Link>
-            <Link href="/demo" className="btn btn-secondary">
-              Explore an example
-            </Link>
-          </div>
-        </div>
-        <section aria-labelledby="example-heading" className="card landing-graph">
-          <h2 id="example-heading">Example Skill Tree: {example.name}</h2>
-          <div className="landing-graph-slot">
-            <SkillGraph
-              embedded
-              adventureId="demo"
-              readOnlyBase={DEMO_SKILL_BASE}
-              adventureName={example.name}
-              progress={example.progress}
-              skills={example.skills}
-              boss={{ name: example.boss.name, state: example.boss.state, conquered: false }}
-              nextSkillId={example.nextSkill?.id}
-              hasNextStep
-              legendSlot={null}
-            />
-          </div>
-        </section>
-      </div>
+  const boss = {
+    name: example.boss.name,
+    description: example.boss.description,
+    state: example.boss.state,
+    conquered: false,
+    knowledgeDone: false,
+    capstoneDone: false,
+  };
+  // A real Skill that has Prerequisites, so every label below has something to say.
+  const sample = example.skills.find((s) => s.prerequisites.length > 0) ?? example.skills[0];
+  const needs = sample.prerequisites
+    .map((id) => example.skills.find((s) => s.id === id)?.name)
+    .filter(Boolean)
+    .join(", ");
+  const unlockNames = directUnlocks(example.skills, sample.id).map((s) => s.name);
+  const unlocks =
+    unlockNames.length > 1
+      ? `${unlockNames.slice(0, -1).join(", ")} and ${unlockNames[unlockNames.length - 1]}`
+      : unlockNames.join("");
 
-      <section aria-labelledby="how-heading" className="flex flex-col gap-4">
-        <h2 id="how-heading">How a personalized Skill Tree works</h2>
-        <ol className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+  return (
+    <div className="landing">
+      {deleted && (
+        <Message tone="info" live="status" title="Account deleted">
+          {ACCOUNT_DELETED_MESSAGE}
+        </Message>
+      )}
+      <section aria-label="What SkillForge does" className="landing-hero">
+        <h1 className="landing-title text-balance">
+          Turn a Goal into a Skill{"\u00a0"}Tree of Lessons and Quests
+        </h1>
+        <p className="landing-lede">
+          Say what you want to learn and SkillForge lays it out as Skills that unlock in order, each
+          with a Lesson to read and a Quest to pass.
+        </p>
+        <div className="flex flex-wrap gap-3">
+          <Link href="/sign-in" className="btn btn-primary">
+            Sign in to start
+          </Link>
+          <Link href="/demo" className="btn btn-secondary">
+            Explore the demo
+          </Link>
+        </div>
+      </section>
+
+      <section aria-labelledby="example-heading" className="landing-example">
+        <div className="landing-example-head">
+          <h2 id="example-heading">Example Skill Tree: {example.name}</h2>
+          <p className="text-muted">Read-only. Select a Skill to look inside.</p>
+        </div>
+        <LandingTree skills={example.skills} boss={boss} nextSkillId={example.nextSkill?.id} />
+      </section>
+
+      <section aria-labelledby="how-heading" className="landing-section">
+        <h2 id="how-heading">How it works</h2>
+        <ol className="landing-steps">
           {STEPS.map(([title, text], i) => (
-            <li key={title} className="card flex flex-col gap-2">
+            <li key={title}>
               <h3>
                 {i + 1}. {title}
               </h3>
@@ -103,66 +85,82 @@ export function Landing({ deleted }: { deleted: boolean }) {
             </li>
           ))}
         </ol>
+        <p className="landing-measure">
+          Every Adventure ends in a Boss Quest. Beat it and the Adventure is Conquered.
+        </p>
       </section>
 
-      <div className="grid gap-4 md:grid-cols-3">
-        <section aria-labelledby="progression-heading" className="card flex flex-col gap-2">
-          <h2 id="progression-heading">RPG-style progression</h2>
-          <p>
-            Passing a Quest Completes its Skill, awards XP and unlocks what comes next. Your XP adds
-            up to a Level, and every Adventure ends in a Boss Quest.
-          </p>
-        </section>
-        <section aria-labelledby="written-heading" className="card flex flex-col gap-2">
-          <h2 id="written-heading">AI-written Lessons and Quests</h2>
-          <p>
-            For your own Goal, AI writes the Skill Tree, then each Lesson and Quest as you reach it,
-            shaped by your background and Starting Difficulty.
-          </p>
-        </section>
-        <section aria-labelledby="chatbot-heading" className="card flex flex-col gap-2">
-          <h2 id="chatbot-heading">Why it isn&apos;t a chatbot</h2>
-          <p>
-            The AI fills a structure. The code owns the rules: what unlocks, how Quests are graded
-            and how much XP you earn. Content is validated before it is saved.
-          </p>
-        </section>
-      </div>
-
-      <section aria-labelledby="screens-heading" className="flex flex-col gap-4">
-        <h2 id="screens-heading">A look inside</h2>
-        <ul className="grid gap-4 md:grid-cols-2">
-          {SCREENSHOTS.map(({ image, alt, caption, crop }) => (
-            <li key={alt}>
-              <figure className="flex flex-col gap-2">
-                <div className="landing-shot-frame">
-                  <Image
-                    src={image}
-                    alt={alt}
-                    // Every screenshot is this size; unit tests import them as bare paths.
-                    width={1440}
-                    height={900}
-                    sizes="(min-width: 48rem) 90rem, 250vw"
-                    className="landing-shot"
-                    style={{
-                      width: `${(1440 / crop.width) * 100}%`,
-                      left: `${(-crop.x / crop.width) * 100}%`,
-                      top: `${(-crop.y / (crop.width * 0.75)) * 100}%`,
-                    }}
-                  />
-                </div>
-                <figcaption>{caption}</figcaption>
-              </figure>
-            </li>
-          ))}
-        </ul>
+      <section aria-labelledby="read-heading" className="landing-section">
+        <h2 id="read-heading">Reading a Skill</h2>
+        <ReadingSkill
+          skills={example.skills}
+          boss={boss}
+          nextSkillId={example.nextSkill?.id}
+          sampleId={sample.id}
+          nodeLabels={
+            <>
+              <li>
+                <StateIcon state={sample.state} />
+                <span>
+                  <strong>{skillStateLine(sample, false)}.</strong> A Skill unlocks when the Skills
+                  it needs are Completed.
+                </span>
+              </li>
+              <li>
+                <Star aria-hidden="true" size={16} />
+                <span>
+                  <strong>
+                    Tier {sample.tier} · {sample.xp} XP.
+                  </strong>{" "}
+                  Higher Tiers are harder and award more XP.
+                </span>
+              </li>
+            </>
+          }
+          inspectorLabels={
+            <>
+              <li data-part="action">
+                <BookOpen aria-hidden="true" size={16} />
+                <span>
+                  <strong>{skillActionLabel(sample, true)}</strong> opens its Lesson and Quest.
+                </span>
+              </li>
+              <li data-part="needs">
+                <GitBranch aria-hidden="true" size={16} />
+                <span>
+                  <strong>Needs:</strong> {needs}.
+                </span>
+              </li>
+              <li data-part="unlocks">
+                <LockOpen aria-hidden="true" size={16} />
+                <span>
+                  <strong>Unlocks:</strong> {unlocks}.
+                </span>
+              </li>
+            </>
+          }
+        />
       </section>
 
-      <section aria-labelledby="limits-heading" className="flex flex-col gap-3">
+      <div className="landing-closing">
+      <section aria-labelledby="chatbot-heading" className="landing-section">
+        <h2 id="chatbot-heading">Why it isn&apos;t a chatbot</h2>
+        <p>
+          The AI fills a structure. The code owns the rules: what unlocks, how Quests are graded and
+          how much XP you earn.
+        </p>
+        <p>Content is validated before it is saved.</p>
+      </section>
+
+      <section aria-labelledby="limits-heading" className="landing-section">
         <h2 id="limits-heading">AI content has limits</h2>
         <p>
-          AI-written content can contain mistakes, so check important facts against a trusted source.
-          Starter Trees are hand-written.
+          For your own Goal, AI writes the Skill Tree, then each Lesson and Quest as you reach it,
+          shaped by your background and Starting Difficulty.
+        </p>
+        <p>
+          AI-written content can contain mistakes, so check important facts against a trusted
+          source. Starter Trees are hand-written.
         </p>
         <ul className="flex flex-wrap gap-x-6 gap-y-2">
           <li>
@@ -182,6 +180,7 @@ export function Landing({ deleted }: { deleted: boolean }) {
           </li>
         </ul>
       </section>
-    </>
+      </div>
+    </div>
   );
 }

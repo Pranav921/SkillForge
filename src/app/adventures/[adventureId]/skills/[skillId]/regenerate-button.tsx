@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { ConfirmDialog } from "@/app/confirm-dialog";
+import { Message } from "@/app/message";
 
 /**
  * Regenerate Quest. The request is abortable, and its signal reaches the
@@ -66,10 +67,10 @@ export function RegenerateButton({
         setReplaced(questVersionId);
         startTransition(() => router.refresh());
       } else {
-        setError(data.message ?? data.error?.message ?? "The Quest could not be regenerated.");
+        setError(data.message ?? data.error?.message ?? "Try again in a moment.");
       }
     } catch {
-      if (!abort.signal.aborted) setError("The Quest could not be regenerated.");
+      if (!abort.signal.aborted) setError("The connection failed.");
     } finally {
       setPending(false);
     }
@@ -135,9 +136,9 @@ export function RegenerateButton({
         </ConfirmDialog>
       )}
       {error && (
-        <p role="alert" className="notice-error">
-          The Quest could not be regenerated, so the current Quest is unchanged. {error}
-        </p>
+        <Message tone="error" title="The Quest could not be regenerated, so the current Quest is unchanged">
+          {error}
+        </Message>
       )}
     </div>
   );

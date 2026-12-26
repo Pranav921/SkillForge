@@ -21,9 +21,10 @@ export default defineConfig({
     // Database tests create and migrate a file database; that is slow on Windows.
     testTimeout: 30_000,
     hookTimeout: 30_000,
-    // Unit and integration tests live next to the code under src/.
+    // Unit and integration tests live next to the code under src/, and next to
+    // the publication sync tool under scripts/publication/.
     // Browser tests live in e2e/ and run only through Playwright.
-    include: ["src/**/*.test.{ts,tsx}"],
+    include: ["src/**/*.test.{ts,tsx}", "scripts/publication/*.test.mjs"],
     exclude: ["e2e/**", "node_modules/**"],
   },
 });

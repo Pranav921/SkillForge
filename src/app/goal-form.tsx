@@ -10,6 +10,7 @@ import {
   GOAL_MAX_LENGTH,
   STARTING_DIFFICULTIES,
 } from "@/domain/goal";
+import { Message } from "./message";
 import { TermTip } from "./term-tip";
 
 type Screen =
@@ -123,7 +124,10 @@ export function GoalForm({
   aiAvailable,
   pausedMessage,
   adventures,
+  secondarySubmit = false,
 }: {
+  /** True when a Continue panel above already holds the view's one primary button. */
+  secondarySubmit?: boolean;
   aiAvailable: boolean;
   /** Set when AI is paused by the site owner: shown instead of the "no provider" text. */
   pausedMessage?: string;
@@ -190,6 +194,8 @@ export function GoalForm({
         // Too late to cancel from here, so Cancel goes away before the page opens.
         setScreen({ name: "opening" });
         router.push(`/adventures/${result.adventureId}`);
+        // The sidebar lists the Adventures, so it is refreshed with the new one.
+        router.refresh();
       } else if (result.status === "refusal") {
         setScreen({ name: "refusal", message: result.message });
       } else {
@@ -295,21 +301,27 @@ export function GoalForm({
 
   if (screen.name === "refusal") {
     return (
-      <div role="alert" className="flex flex-col gap-2">
-        <p className="font-semibold">This Goal can&apos;t be made into an Adventure.</p>
-        <p>{screen.message}</p>
-        {nextSteps(true)}
-      </div>
+      <Message
+        tone="warning"
+        live="alert"
+        title="This Goal can't be made into an Adventure."
+        action={<div className="mt-3">{nextSteps(true)}</div>}
+      >
+        {screen.message}
+      </Message>
     );
   }
 
   if (screen.name === "failure") {
     return (
-      <div role="alert" className="flex flex-col gap-2">
-        <p className="font-semibold">The Adventure could not be built.</p>
-        <p>{screen.message}</p>
-        {nextSteps(EDIT_FIRST_FAILURES.has(screen.failureType ?? ""))}
-      </div>
+      <Message
+        tone="error"
+        live="alert"
+        title="The Adventure could not be built."
+        action={<div className="mt-3">{nextSteps(EDIT_FIRST_FAILURES.has(screen.failureType ?? ""))}</div>}
+      >
+        {screen.message}
+      </Message>
     );
   }
 
@@ -334,15 +346,20 @@ export function GoalForm({
         </p>
       )}
       {!aiAvailable && (
-        <p role="note">
-          {pausedMessage ??
-            "AI is unavailable: building an Adventure from a Goal needs an AI provider, and none is set up."}{" "}
-          Starter Trees work without one, so you can{" "}
-          <a href="#starter-trees-heading" className="underline">
-            start from a Starter Tree
-          </a>{" "}
-          above.
-        </p>
+        <div role="note">
+          <Message
+            tone="warning"
+            title={pausedMessage ? "AI is paused" : "AI is unavailable"}
+            action={
+              <a href="#starter-trees-heading" className="underline">
+                Start from a Starter Tree
+              </a>
+            }
+          >
+            {pausedMessage ??
+              "Building an Adventure from a Goal needs an AI provider, and none is set up."}
+          </Message>
+        </div>
       )}
       {/* Present from the moment of cancelling, so what appears in it is announced. */}
       {cancelled && (
@@ -447,7 +464,7 @@ export function GoalForm({
             ref={submitButton}
             type="submit"
             disabled={!aiAvailable}
-            className="btn btn-primary"
+            className={secondarySubmit ? "btn btn-secondary" : "btn btn-primary"}
           >
             Build my Adventure
           </button>

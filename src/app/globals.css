@@ -1,65 +1,100 @@
 @import "tailwindcss";
 
 /*
- * Arcane Constellation: the single dark theme, as design tokens.
- * Contrast (WCAG 2.2 AA), measured against --color-background / --color-surface:
- *   foreground ~16:1, muted ~8:1, accent ~7:1, gold ~12:1, danger ~9:1 (all above 4.5:1);
- *   line (borders, edges, UI components) ~4:1 (above 3:1).
+ * Forge: light and dark themes as design tokens (docs/design-system.md).
+ * Each token is light-dark(<light>, <dark>); color-scheme picks the side.
+ * A unit test (src/app/design-tokens.test.ts) reads these declarations and checks contrast.
  */
-@theme {
-  --color-background: #0b1020;
-  --color-surface: #131a33;
-  --color-surface-raised: #1b2447;
-  --color-foreground: #e8ecff;
-  --color-muted: #aab3d6;
-  --color-accent: #9fb0ff;
-  --color-gold: #ffd36b;
-  --color-line: #6a77b0;
-  --color-danger: #ff9b9b;
-  --font-sans: ui-sans-serif, system-ui, "Segoe UI", Roboto, Arial, sans-serif;
-  --font-mono: ui-monospace, "Cascadia Code", Consolas, monospace;
+:root {
+  color-scheme: light dark;
+  --canvas: light-dark(#f7f7f5, #0e0f12);
+  --surface: light-dark(#ffffff, #15171b);
+  --raised: light-dark(#efefec, #1c1f25);
+  --line: light-dark(#e4e4e0, #2a2e36);
+  --line-strong: light-dark(#8a8f98, #626874);
+  --text: light-dark(#17181b, #ecedef);
+  --muted: light-dark(#5d626b, #9ba1ac);
+  --faint: light-dark(#666b74, #858b94);
+  --accent: light-dark(#c2410c, #ff8a3d);
+  --accent-fill: light-dark(#c2410c, #ff8a3d);
+  --accent-fill-hover: light-dark(#a83a0b, #ff9e5c);
+  --on-accent: light-dark(#ffffff, #1a0d04);
+  --available-bg: light-dark(#fff3ea, #331f10);
+  --done: light-dark(#17804f, #4cc38a);
+  --done-text: light-dark(#3c4048, #c9cdd4);
+  --edge-done: light-dark(#3e8b65, #3d7a5c);
+  --danger: light-dark(#b42318, #ff8f8f);
+  --focus: light-dark(#2557d6, #7aa7ff);
+  --overlay: light-dark(rgb(255 255 255 / 0.92), rgb(14 15 18 / 0.88));
+  /* Only floating things (menus, controls, dialogs) use it. */
+  --float-shadow: 0 1px 2px rgb(0 0 0 / 0.2), 0 8px 24px rgb(0 0 0 / 0.24);
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
 }
 
-:root {
-  color-scheme: dark;
+@theme inline {
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-raised: var(--raised);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-text: var(--text);
+  --color-muted: var(--muted);
+  --color-faint: var(--faint);
+  --color-accent: var(--accent);
+  --color-accent-fill: var(--accent-fill);
+  --color-on-accent: var(--on-accent);
+  --color-available-bg: var(--available-bg);
+  --color-done: var(--done);
+  --color-done-text: var(--done-text);
+  --color-edge-done: var(--edge-done);
+  --color-danger: var(--danger);
+  --color-focus: var(--focus);
+  /* Older names, kept as hooks for existing classes. */
+  --color-background: var(--canvas);
+  --color-surface-raised: var(--raised);
+  --color-foreground: var(--text);
+  --font-sans: var(--font-plex-sans), "IBM Plex Sans", ui-sans-serif, system-ui, "Segoe UI",
+    sans-serif;
+  --font-mono: var(--font-plex-mono), "IBM Plex Mono", ui-monospace, "Cascadia Code", Consolas,
+    monospace;
 }
 
 html {
   font-size: 16px;
 }
 
-/* A faint starfield on the page itself; text always sits on the plain surfaces above it. */
+/* The page paints the canvas; main paints nothing. */
 body {
-  background-color: var(--color-background);
-  background-image:
-    radial-gradient(1px 1px at 20px 30px, #ffffff55, transparent),
-    radial-gradient(1px 1px at 120px 90px, #ffffff44, transparent);
-  background-size: 160px 120px;
-  background-attachment: fixed;
-  color: var(--color-foreground);
+  background-color: var(--canvas);
+  color: var(--text);
   font-family: var(--font-sans);
-  font-size: 1rem;
-  line-height: 1.6;
+  font-size: 0.875rem;
+  line-height: 1.43;
 }
 
-main {
-  background-color: var(--color-background);
-}
-
+/* Ordinary links are text-coloured and underlined; ember is for the primary action and
+ * the Available state only. */
 a {
-  color: var(--color-accent);
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 h1,
 h2,
 h3 {
-  color: var(--color-foreground);
+  color: var(--text);
 }
 
 header,
 fieldset,
 section[data-testid="celebration"] {
-  border-color: var(--color-line);
+  border-color: var(--line);
 }
 
 /* Default look of controls, so every screen is themed without per-element classes. */
@@ -67,18 +102,91 @@ button,
 input,
 textarea,
 select {
-  background-color: var(--color-surface-raised);
-  color: var(--color-foreground);
-  border-color: var(--color-line);
+  background-color: var(--surface);
+  color: var(--text);
+  border-color: var(--line-strong);
+  font-family: inherit;
 }
 
 button:disabled {
-  color: var(--color-muted);
+  color: var(--muted);
 }
 
 :focus-visible {
-  outline: 2px solid var(--color-gold);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
+}
+
+/* System / Light / Dark: a segmented radio group. The native radios stay as the controls. */
+.theme-switch {
+  display: inline-flex;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background-color: var(--surface);
+}
+.theme-option {
+  position: relative;
+  display: inline-flex;
+}
+.theme-face {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+}
+.theme-icon {
+  display: none;
+}
+/* Icons only: the words stay as each option's name. */
+.theme-switch-icons .theme-icon {
+  display: block;
+}
+.theme-switch-icons .theme-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.theme-option input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.theme-option .theme-face {
+  min-width: 1.5rem;
+  min-height: 1.75rem;
+  padding: 0.25rem 0.625rem;
+  border-radius: 5px;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  line-height: 1.25rem;
+}
+.theme-option input:checked + .theme-face {
+  background-color: var(--raised);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--text);
+}
+.theme-option input:focus-visible + .theme-face {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* Numbers and metadata. */
+.mono,
+.sb-mono,
+.sb-count,
+.skill-node-reward,
+.adventure-progress,
+.xp-gain,
+[data-testid="header-xp"] {
+  font-family: var(--font-mono);
 }
 
 /* Lesson text: limited line length. */
@@ -87,24 +195,26 @@ button:disabled {
 }
 
 /* ---------- Design foundation ----------
- * Type scale: h1 2rem, h2 1.5rem, h3 1.125rem, body 1rem, small 0.875rem.
+ * Type scale: h1 page title 20/28, h2 section heading 16/22, h3 15/22 (all weight 600),
+ * label 13/18 weight 500 in --muted (sentence case), body 1rem, small 0.875rem.
+ * Larger sizes opt in with their own selector: Lesson title, moment headlines, landing headline.
  * Spacing: 0.5rem steps (gap-2 / gap-4 / gap-6); pages are centred and capped.
- * Shared styles: .btn (+ -primary, -secondary, -destructive), .card, .badge
- * (+ state variants), .meter (progress bar), .field (text inputs).
+ * Shared styles: .btn (+ -primary, -secondary, -destructive), .badge (state labels),
+ * .meter (progress bar), .field (text inputs).
  */
 h1 {
-  font-size: 2rem;
-  line-height: 1.2;
-  font-weight: 700;
+  font-size: 1.25rem;
+  line-height: 1.75rem;
+  font-weight: 600;
 }
 h2 {
-  font-size: 1.5rem;
-  line-height: 1.3;
+  font-size: 1rem;
+  line-height: 1.375rem;
   font-weight: 600;
 }
 h3 {
-  font-size: 1.125rem;
-  line-height: 1.4;
+  font-size: 0.9375rem;
+  line-height: 1.375rem;
   font-weight: 600;
 }
 
@@ -116,160 +226,633 @@ main,
   margin-inline: auto;
 }
 
-.app-header {
-  background-color: var(--color-surface);
-  border-bottom: 1px solid var(--color-line);
-}
-.app-header .page-width {
+/* ---------- App shell: sidebar, rail, phone top bar, public header ----------
+ * html[data-sidebar] ("open" or "rail") is set before the first paint (sidebar-state.tsx).
+ * The sidebar is sticky, so the page scrolls in the window beside it. */
+.shell {
   display: flex;
-  flex-wrap: wrap;
+  flex: 1;
+  min-height: 100dvh;
+}
+.shell-content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.shell-topbar,
+.shell-backdrop {
+  display: none;
+}
+.shell-sidebar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-self: flex-start;
+  gap: 0.75rem;
+  width: 232px;
+  height: 100dvh;
+  padding: 0.75rem;
+  border-right: 1px solid var(--line);
+  background-color: var(--surface);
+}
+.sb-head {
+  display: flex;
   align-items: center;
-  column-gap: 1.5rem;
-  row-gap: 0.5rem;
-  padding: 0.75rem 2rem;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-height: 2.25rem;
 }
-@media (max-width: 40rem) {
-  .app-header .page-width {
-    padding: 0.75rem 1rem;
-  }
-}
-.app-name {
-  color: var(--color-foreground);
-  font-size: 1.25rem;
-  font-weight: 700;
+.sb-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2rem;
+  color: var(--text);
+  font-size: 1rem;
+  font-weight: 600;
   text-decoration: none;
 }
-.app-name:hover {
-  text-decoration: underline;
+.brand-mark {
+  flex: none;
+  color: var(--text);
+}
+.brand-mark-dot {
+  fill: var(--surface);
+}
+.brand-mark-line {
+  fill: none;
+  stroke: var(--surface);
+}
+.sb-icon-button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.sb-icon-button:hover {
+  background-color: var(--raised);
+  color: var(--text);
+}
+/* Close belongs to the phone overlay; Collapse to the wider layouts. */
+.sb-icon-button.sb-close {
+  display: none;
+}
+.sb-nav {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.125rem;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 3px;
+  margin: -3px;
+}
+.sb-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sb-heading {
+  margin: 0.75rem 0 0.25rem;
+  padding-inline: 0.5rem;
+  border-top: 1px solid var(--line);
+  padding-top: 0.75rem;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+  font-weight: 500;
+}
+.sb-link {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  min-height: 2rem;
+  padding: 0.25rem 0.5rem;
+  border-radius: 6px;
+  color: var(--muted);
+  font-weight: 500;
+  text-decoration: none;
+}
+.sb-link:hover {
+  background-color: var(--raised);
+  color: var(--text);
+}
+.sb-link:focus-visible {
+  outline-offset: -2px;
+}
+/* The current page: raised, bold and a bar at the edge, so it is not colour alone. */
+.sb-link[aria-current="page"],
+.sb-link[aria-current="true"] {
+  background-color: var(--raised);
+  color: var(--text);
+  font-weight: 600;
+  box-shadow: inset 2px 0 0 var(--text);
+}
+.sb-icon {
+  flex: none;
+}
+.sb-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sb-count {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 400;
+}
+.sb-glyph {
+  display: none;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+}
+.sb-foot {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--line);
+}
+/* The Level block: a ring and its numbers. Progress, not decoration. */
+.sb-level {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding-inline: 0.25rem;
+}
+.sb-level-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.125rem;
+  min-width: 0;
+}
+.sb-level-row,
+.sb-total {
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
+}
+.sb-level-name {
+  color: var(--text);
+  font-weight: 600;
+}
+.sb-level-text .sb-mono {
+  font-size: 0.8125rem;
+}
+.sb-level-text progress.meter {
+  margin-block: 0.25rem;
+}
+.sb-total {
+  font-size: 0.8125rem;
+}
+.sb-muted {
+  color: var(--muted);
+}
+.sb-level .term-tip-trigger {
+  margin-inline: -2px -4px;
+}
+.level-ring {
+  flex: none;
+  color: var(--text);
+}
+.level-ring-track {
+  fill: none;
+  stroke: var(--line-strong);
+  stroke-width: 3;
+}
+.level-ring-value {
+  fill: none;
+  stroke: var(--text);
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+.level-ring-text {
+  fill: currentColor;
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-weight: 500;
 }
 
-.card {
-  background-color: var(--color-surface);
-  border: 1px solid var(--color-line);
-  border-radius: 0.75rem;
+/* A rail: icons with names and tooltips, and a compact Level ring. */
+@media (min-width: 761px) {
+  html[data-sidebar="rail"] .shell-sidebar {
+    width: 52px;
+    padding-inline: 0.375rem;
+    align-items: center;
+  }
+  html[data-sidebar="rail"] .shell-sidebar > * {
+    width: 100%;
+  }
+  html[data-sidebar="rail"] .sb-head {
+    flex-direction: column;
+    justify-content: center;
+  }
+  html[data-sidebar="rail"] .sb-label,
+  html[data-sidebar="rail"] .theme-switch-sidebar .theme-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  html[data-sidebar="rail"] .sb-hide-rail {
+    display: none;
+  }
+  html[data-sidebar="rail"] .sb-link {
+    justify-content: center;
+    padding-inline: 0.25rem;
+  }
+  html[data-sidebar="rail"] .sb-glyph {
+    display: inline-flex;
+  }
+  html[data-sidebar="rail"] .sb-heading {
+    margin-inline: 0.25rem;
+    padding-inline: 0;
+  }
+  /* The ring sits on the icons' axis: the hidden text takes no room. */
+  html[data-sidebar="rail"] .sb-level {
+    justify-content: center;
+    gap: 0;
+    padding-inline: 0;
+  }
+  html[data-sidebar="rail"] .sb-level-text {
+    flex: none;
+    width: 0;
+  }
+  /* The current Adventure's glyph is filled, as well as aria-current. */
+  html[data-sidebar="rail"] .sb-link[aria-current="page"] .sb-glyph,
+  html[data-sidebar="rail"] .sb-link[aria-current="true"] .sb-glyph {
+    border-color: var(--text);
+    background-color: var(--text);
+    color: var(--surface);
+  }
+  html[data-sidebar="rail"] .theme-switch-sidebar {
+    flex-direction: column;
+  }
+  html[data-sidebar="rail"] .theme-switch-sidebar .theme-icon {
+    display: block;
+  }
+  html[data-sidebar="rail"] .theme-switch-sidebar .theme-option .theme-face {
+    padding-inline: 0.25rem;
+  }
+  html[data-sidebar="rail"] .account-trigger {
+    justify-content: center;
+    padding-inline: 0.25rem;
+  }
+}
+
+/* The sidebar's theme switch fills the row. */
+.theme-switch-sidebar {
+  display: flex;
+}
+.theme-switch-sidebar .theme-option {
+  flex: 1;
+}
+.theme-switch-sidebar .theme-option .theme-face {
+  flex: 1;
+  padding-inline: 0.25rem;
+}
+
+/* Phone: a 52 px top bar with Menu, the page title and the Level ring; the sidebar is a
+ * modal overlay opened from Menu. */
+@media (max-width: 760px) {
+  .shell {
+    flex-direction: column;
+  }
+  .shell-topbar {
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    height: 52px;
+    padding-inline: 0.5rem 0.75rem;
+    border-bottom: 1px solid var(--line);
+    background-color: var(--surface);
+  }
+  .topbar-menu {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    min-height: 2.25rem;
+    padding: 0.25rem 0.625rem;
+    border: 1px solid var(--line-strong);
+    border-radius: 6px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .topbar-title {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    overflow: hidden;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .topbar-level {
+    display: inline-flex;
+    flex: none;
+  }
+  .shell-sidebar {
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 50;
+    width: min(18rem, 85vw);
+    height: 100dvh;
+    align-self: auto;
+    visibility: hidden;
+    box-shadow: var(--float-shadow);
+  }
+  .shell-sidebar[data-menu="open"] {
+    visibility: visible;
+  }
+  .shell-backdrop[data-menu="open"] {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    display: block;
+    background-color: var(--overlay);
+  }
+  .sb-icon-button.sb-close {
+    display: inline-flex;
+  }
+  .sb-icon-button.sb-collapse {
+    display: none;
+  }
+}
+
+/* The loading frame: the same boxes as the workspace, with quiet bars. */
+.shell-skeleton .sb-nav {
+  gap: 0.75rem;
+  padding-top: 0.5rem;
+}
+.sk {
+  display: block;
+  height: 1rem;
+  border-radius: 4px;
+  background-color: var(--line);
+}
+.skeleton-brand {
+  width: 7rem;
+  height: 1.5rem;
+}
+.skeleton-level {
+  height: 2.25rem;
+}
+@media (min-width: 761px) {
+  html[data-sidebar="rail"] .shell-skeleton .sk {
+    width: 100%;
+  }
+}
+
+/* Signed out: a slim header (mark, Demo, Privacy notice, theme, Sign in) and a footer. */
+/* The public frame stacks its header above the page; the workspace sits beside it. The
+ * skeleton draws both frames, and html[data-shell] (set before the first paint) shows
+ * one: the public header unless this browser last showed the workspace. */
+.shell:has(> .public-header:not(.skel-pub)),
+html:not([data-shell="workspace"]) .shell:has(> .skel-pub) {
+  flex-direction: column;
+}
+html:not([data-shell="workspace"]) .skel-ws,
+html[data-shell="workspace"] .skel-pub {
+  display: none;
+}
+.public-header {
+  background-color: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+.public-header .page-width {
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+  min-height: 3.25rem;
+  padding: 0.5rem 2rem;
+}
+.public-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2rem;
+  color: var(--text);
+  font-size: 1.0625rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+.public-nav {
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+}
+.public-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 1rem;
+  margin-left: auto;
+}
+.public-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2rem;
+  color: var(--text);
+  white-space: nowrap;
+}
+/* The page you are on: heavier text and a bar under it, so colour is not the only cue. */
+.public-link[aria-current="page"] {
+  font-weight: 600;
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.public-signin {
+  padding-inline: 0.75rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  font-weight: 500;
+  text-decoration: none;
+}
+.public-signin:hover {
+  background-color: var(--raised);
+}
+@media (max-width: 40rem) {
+  .public-header .page-width {
+    gap: 0.75rem;
+    padding-inline: 1rem;
+  }
+  .public-nav {
+    gap: 0.75rem;
+  }
+  .public-actions {
+    gap: 0.5rem;
+  }
+  .public-brand-name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+@media (max-width: 26rem) {
+  /* The footer carries the link where the header has no room. */
+  .public-link-privacy {
+    display: none;
+  }
+}
+
+/* Panel: flat, 1 px line, 10 px radius. (.card stays as the hook.) Never inside another. */
+.card,
+.panel {
+  background-color: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
   padding: 1.25rem;
 }
 
-/* Buttons: one base, three roles. Never stretched, never browser-default. */
+/* Buttons: one base, four roles. Never stretched, never browser-default. No shadow. */
 .btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 0.5rem;
   width: auto;
-  min-height: 2.5rem;
-  padding: 0.5rem 1rem;
-  border: 1px solid var(--color-line);
-  border-radius: 0.5rem;
-  background-color: var(--color-surface-raised);
-  color: var(--color-foreground);
-  font-size: 1rem;
-  font-weight: 600;
+  min-height: 2.25rem;
+  padding: 0.375rem 0.875rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background-color: var(--surface);
+  color: var(--text);
+  font-size: 0.875rem;
+  font-weight: 500;
   line-height: 1.25;
+  text-decoration: none;
   cursor: pointer;
+  transition: background-color 120ms ease-out, border-color 120ms ease-out;
 }
 .btn:hover:not(:disabled) {
-  border-color: var(--color-foreground);
+  background-color: var(--raised);
 }
 .btn:disabled {
-  background-color: var(--color-surface);
+  background-color: var(--surface);
   border-style: dashed;
-  color: var(--color-muted);
+  border-color: var(--line-strong);
+  color: var(--muted);
   cursor: not-allowed;
 }
-/* A pressed toggle button also gets an accent edge (and an underline from its classes). */
+/* A pressed toggle button: the pressed segment is raised, with a thicker edge. */
 .btn[aria-pressed="true"] {
-  border-color: var(--color-accent);
-  border-width: 2px;
+  background-color: var(--raised);
+  border-color: var(--text);
 }
 .btn-primary {
-  background-color: var(--color-accent);
-  border-color: var(--color-accent);
-  color: var(--color-background);
+  background-color: var(--accent-fill);
+  border-color: var(--accent-fill);
+  color: var(--on-accent);
+  font-weight: 600;
 }
 .btn-primary:hover:not(:disabled) {
-  background-color: var(--color-foreground);
-  border-color: var(--color-foreground);
+  background-color: var(--accent-fill-hover);
+  border-color: var(--accent-fill-hover);
 }
 .btn-secondary {
-  background-color: var(--color-surface-raised);
+  background-color: var(--surface);
+}
+.btn-ghost {
+  border-color: transparent;
+  background-color: transparent;
 }
 .btn-destructive {
-  background-color: var(--color-surface);
-  border-color: var(--color-danger);
-  color: var(--color-danger);
+  background-color: var(--surface);
+  border-color: var(--danger);
+  color: var(--danger);
 }
 .btn-destructive:hover:not(:disabled) {
-  background-color: var(--color-danger);
-  border-color: var(--color-danger);
-  color: var(--color-background);
+  background-color: var(--raised);
 }
 
 /* Text fields, selects and text areas. */
 .field {
   width: 100%;
-  min-height: 2.5rem;
-  padding: 0.5rem 0.75rem;
-  border: 1px solid var(--color-line);
-  border-radius: 0.5rem;
-  background-color: var(--color-background);
-  color: var(--color-foreground);
+  min-height: 2.25rem;
+  padding: 0.375rem 0.75rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background-color: var(--surface);
+  color: var(--text);
 }
 .field:disabled {
-  color: var(--color-muted);
+  color: var(--muted);
   border-style: dashed;
 }
-/* A wrong field: a thicker edge, with its message under it, so not colour alone. */
+/* A wrong field: a thicker edge, with its message (and an icon) under it. */
 .field[aria-invalid="true"] {
-  border: 2px solid var(--color-danger);
+  border: 2px solid var(--danger);
 }
 .field-error {
-  color: var(--color-danger);
-  font-size: 0.875rem;
-  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  color: var(--danger);
+  font-size: 0.8125rem;
+  font-weight: 500;
 }
 /* The Goal form without AI: filled, faded fields that don't invite typing. */
 .goal-fields[data-disabled] {
-  color: var(--color-muted);
+  color: var(--muted);
 }
 .goal-fields .field:disabled {
-  background-color: var(--color-surface-raised);
+  background-color: var(--raised);
   opacity: 0.5;
   cursor: not-allowed;
 }
 
-/* Badges: state is told by icon, text and border style, never by colour alone. */
+/* State labels: icon and text, no pill. State is told by icon and words, never colour alone. */
 .badge {
   display: inline-flex;
   align-items: center;
   gap: 0.375rem;
-  padding: 0.125rem 0.625rem;
-  border: 1px solid var(--color-line);
-  border-radius: 9999px;
-  font-size: 0.875rem;
-  font-weight: 600;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: 0.8125rem;
+  font-weight: 500;
   line-height: 1.25rem;
   white-space: nowrap;
 }
 .badge-locked {
-  border-style: dashed;
-  background-color: transparent;
-  color: var(--color-muted);
+  color: var(--faint);
 }
 .badge-available {
-  border-color: var(--color-accent);
-  background-color: #9fb0ff1a;
-  color: var(--color-accent);
+  color: var(--accent);
 }
 .badge-completed {
-  border-color: var(--color-gold);
-  background-color: #ffd36b1a;
-  color: var(--color-gold);
-}
-.badge-level {
-  border-color: var(--color-gold);
-  background-color: #ffd36b1a;
-  color: var(--color-gold);
+  color: var(--done);
 }
 
 /* Explanations of the app's words: a small trigger and its text (see term-tip.tsx).
@@ -297,12 +880,11 @@ main,
   border: 0;
   border-radius: 9999px;
   background: transparent;
-  color: var(--color-accent);
+  color: var(--muted);
 }
-/* In the welcome's sentences, the header and a Starter Tree card, the button's own side
+/* In the welcome's sentences and a Starter Tree card, the button's own side
  * padding would read as a gap, so its neighbours overlap it. The target keeps its size. */
 .welcome .term-tip-trigger,
-.app-header .term-tip-trigger,
 .starter-term .term-tip-trigger {
   margin-inline: -2px -4px;
 }
@@ -317,7 +899,7 @@ main,
   border: 0;
   border-radius: 0.25rem;
   background: transparent;
-  color: var(--color-accent);
+  color: var(--muted);
   font-size: 0.8125rem;
   line-height: 1.25rem;
   white-space: nowrap;
@@ -336,22 +918,6 @@ main,
   padding: 0;
   list-style: none;
 }
-/* No larger than the state badges beside it. */
-.graph-legend .term-chip {
-  font-size: 0.75rem;
-}
-/* The divider between the legend's states and its explanations. */
-.graph-legend-terms {
-  padding-left: 0.75rem;
-  border-left: 2px solid var(--color-line);
-}
-/* On a phone the legend wraps, and a divider must not start a line. */
-@media (max-width: 640px) {
-  .graph-legend-terms {
-    padding-left: 0;
-    border-left: 0;
-  }
-}
 .term-tip-panel {
   position: fixed;
   inset: auto;
@@ -359,68 +925,67 @@ main,
   max-width: min(18rem, calc(100vw - 1rem));
   margin: 0;
   padding: 0.5rem 0.75rem;
-  border: 1px solid var(--color-accent);
-  border-radius: 0.5rem;
-  background-color: var(--color-surface-raised);
-  box-shadow: 0 6px 18px -8px #000;
-  color: var(--color-foreground);
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background-color: var(--surface);
+  box-shadow: var(--float-shadow);
+  color: var(--text);
   font-size: 0.875rem;
   font-weight: 400;
   line-height: 1.35;
   text-align: left;
 }
 
-/* Progress bars: a native <progress>, so the accessible value comes for free. */
+/* Progress bars: a native <progress>, so the accessible value comes for free.
+ * Flat 4 px track; the value is written beside it in mono. */
 progress {
-  accent-color: var(--color-gold);
+  accent-color: var(--text);
 }
 progress.meter {
   display: block;
   appearance: none;
   width: 100%;
-  height: 0.75rem;
-  border: 1px solid var(--color-line);
+  height: 4px;
+  border: 0;
   border-radius: 9999px;
-  background-color: var(--color-background);
+  background-color: var(--line-strong);
   overflow: hidden;
 }
 progress.meter::-webkit-progress-bar {
-  background-color: var(--color-background);
+  background-color: var(--line-strong);
 }
 progress.meter::-webkit-progress-value {
-  background-color: var(--color-gold);
+  background-color: var(--text);
   border-radius: 9999px;
 }
 progress.meter::-moz-progress-bar {
-  background-color: var(--color-gold);
+  background-color: var(--text);
   border-radius: 9999px;
 }
-.header-xp {
-  display: flex;
-  flex: 1 1 14rem;
-  align-items: center;
-  gap: 0.75rem;
-  min-width: 0;
-}
-.header-xp .meter {
-  flex: 1 1 6rem;
-  min-width: 4rem;
-}
-/* The header's account control: an initial and first name, opening a small panel. */
+/* The sidebar's account control: an initial and name, opening a panel above it. */
 .account {
   position: relative;
   /* No line box around the button, so the control is only as tall as it. */
   display: flex;
+  flex-direction: column;
 }
 .account-trigger {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  justify-content: center;
   gap: 0.5rem;
-  min-width: 1.5rem;
+  width: 100%;
+  min-height: 2.25rem;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
   cursor: pointer;
 }
+.account-trigger:hover {
+  background-color: var(--raised);
+}
 .account-initial {
+  flex: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -430,53 +995,53 @@ progress.meter::-moz-progress-bar {
   border-radius: 9999px;
   background-color: var(--color-surface-raised);
   font-size: 0.75rem;
-  font-weight: 700;
+  font-weight: 600;
 }
 .account-initial::before {
   content: attr(data-initial);
 }
 .account-name {
-  max-width: 8rem;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .account-panel {
   position: absolute;
-  top: calc(100% + 0.5rem);
-  right: 0;
-  z-index: 30;
+  bottom: calc(100% + 0.5rem);
+  left: 0;
+  z-index: 60;
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 0.75rem;
-  min-width: 10rem;
+  gap: 0.125rem;
+  min-width: 12rem;
+  padding: 0.375rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background-color: var(--surface);
+  box-shadow: var(--float-shadow);
 }
 .account-panel[hidden] {
   display: none;
 }
-/* On a phone the header is two rows whatever the XP: the total joins the Level badge,
- * and the bar and its text take the second row, with the account control at its end. */
-@media (max-width: 40rem) {
-  .app-header .page-width {
-    column-gap: 0.25rem;
-  }
-  .header-xp {
-    order: 1;
-    flex-basis: calc(100% - 2rem);
-  }
-  .header-total {
-    margin-left: auto;
-    font-size: 0.875rem;
-  }
-  .account {
-    order: 2;
-    margin-block: -2px;
-    margin-left: auto;
-  }
-  .account-name {
-    display: none;
-  }
+/* Menu items: Account, Privacy notice and Sign out look alike. */
+.menu-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 2rem;
+  padding: 0.25rem 0.5rem;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font-size: 0.875rem;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.menu-item:hover:not(:disabled) {
+  background-color: var(--raised);
 }
 
 /* ---------- Adventure page: header and view toggle ---------- */
@@ -526,27 +1091,12 @@ progress.meter::-moz-progress-bar {
   flex: 1 1 5rem;
   max-width: 420px;
 }
-.adventure-progress p,
-.adventure-next p {
+.adventure-progress p {
   color: var(--color-muted);
   font-size: 0.875rem;
   line-height: 1.375rem;
 }
-.adventure-next {
-  display: flex;
-  grid-column: 2;
-  grid-row: 1 / span 2;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 0.25rem;
-}
-.adventure-next p {
-  /* Wide enough for a long Skill name on one line, so the header stays compact. */
-  max-width: 40rem;
-  overflow-wrap: anywhere;
-  text-align: right;
-}
-/* On a phone, Continue stays beside the name and "Next: …" goes below the meter. */
+/* On a phone, the meter and figures sit under the name. */
 @media (max-width: 640px) {
   .adventure-header {
     gap: 0.125rem 0.75rem;
@@ -580,19 +1130,6 @@ progress.meter::-moz-progress-bar {
   .adventure-progress p {
     font-size: 0.75rem;
     line-height: 0.875rem;
-  }
-  .adventure-next {
-    display: contents;
-  }
-  .adventure-next > a {
-    grid-column: 2;
-    grid-row: 1;
-  }
-  .adventure-next p {
-    grid-column: 1 / span 2;
-    grid-row: 3;
-    max-width: none;
-    text-align: left;
   }
 }
 /* The toggle row, 16 px under the header (the page's other sections are 24 px apart). */
@@ -628,300 +1165,458 @@ progress.meter::-moz-progress-bar {
   font-size: 0.875rem;
 }
 .view-toggle .btn[aria-pressed="true"] {
-  background-color: var(--color-surface-raised);
-  box-shadow: inset 0 0 0 1px var(--color-accent);
+  background-color: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--text);
 }
 
 /* ---------- Skill Tree: progression path (List view) ---------- */
 
+/* One divided list per group: hairlines between rows, not a box around each. */
 .skill-path {
   display: grid;
-  gap: 0.75rem;
   margin: 0;
   padding: 0;
+  border-block: 1px solid var(--line);
   list-style: none;
 }
-.skill-card {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-  padding: 1rem 3rem 1rem 1rem;
-  background-color: var(--color-surface);
-  border: 1px solid var(--color-line);
-  border-radius: 0.75rem;
-}
-.skill-card-title {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem 0.75rem;
-  font-size: 1.125rem;
-}
-.skill-card-meta {
-  color: var(--color-muted);
-  font-size: 0.875rem;
-}
-/* Locked: dashed and quiet. Available: raised, thick accent edge and glow. Completed: gold edge. */
-.skill-card-locked {
-  border-style: dashed;
-  color: var(--color-muted);
-}
-.skill-card-available {
-  background-color: var(--color-surface-raised);
-  border: 2px solid var(--color-accent);
-  box-shadow: 0 0 14px 2px #9fb0ff55;
-}
-.skill-card-completed {
-  border-color: var(--color-gold);
-  background-color: #ffd36b0d;
-}
-/* The whole Available card opens the Skill; the link text stays the Skill's name. */
-.skill-card-link::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: 0.75rem;
-}
-.skill-card-link:focus-visible {
-  outline: none;
-}
-.skill-card-link:focus-visible::after {
-  outline: 2px solid var(--color-gold);
-  outline-offset: 2px;
-}
-.skill-card-go {
-  position: absolute;
-  top: 50%;
-  right: 1rem;
-  transform: translateY(-50%);
-  color: var(--color-accent);
+.skill-path > li + li {
+  border-top: 1px solid var(--line);
 }
 .boss-card {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
   padding: 1.25rem;
-  background-color: var(--color-surface-raised);
-  border: 3px double var(--color-gold);
-  border-radius: 0.75rem;
-  box-shadow: 0 0 16px #ffd36b44;
+  background-color: var(--available-bg);
+  border: 2px solid var(--accent);
+  border-radius: 10px;
 }
 
-/* ---------- Skill Tree graph ---------- */
+/* ---------- Skill Tree: List rows ---------- */
 
-/* An open canvas: no border, rounded box or panel, so the page background shows through.
- * Its height is most of the window, so the whole canvas fits on screen at once. */
-.skill-graph-wrap {
+.list-heading {
   display: flex;
-  flex-direction: column;
-  /* 16 px under the view toggle row. */
-  margin-top: -0.5rem;
-  /* Room below, so the view toggle can be scrolled to the top of the window. */
-  margin-bottom: 1rem;
+  align-items: baseline;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+  font-size: 1rem;
 }
-@media (max-width: 640px) {
-  .skill-graph-wrap {
-    margin-top: -1.375rem;
-  }
+.list-count {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  font-weight: 500;
 }
-.skill-graph {
-  position: relative;
-  width: 100%;
-  /* Less than the window, so all of it can be on screen. */
-  height: calc(100dvh - 6rem);
-  min-height: 24rem;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-}
-/* Hidden until the cards are measured and the first view is applied. */
-.skill-graph-pending .react-flow__viewport {
-  opacity: 0;
-}
-.skill-graph .react-flow {
-  --xy-background-color: transparent;
-  background-color: transparent;
-}
-/* Full screen: a fixed overlay over the window; the page behind does not scroll. */
-.skill-graph-fullscreen {
-  position: fixed;
-  inset: 0;
-  z-index: 50;
-  margin: 0;
-  padding: 0.25rem 1rem;
-  overflow: hidden;
-  overscroll-behavior: contain;
-  background-color: var(--color-background);
-  background-image:
-    radial-gradient(1px 1px at 20px 30px, #ffffff55, transparent),
-    radial-gradient(1px 1px at 120px 90px, #ffffff44, transparent);
-  background-size: 160px 120px;
-}
-.skill-graph-fullscreen .skill-graph {
-  flex: 1;
-  height: auto;
-  min-height: 0;
-}
-/* The graph controls: one compact group floating at the canvas's top-right. */
-.graph-controls {
-  position: absolute;
-  top: 10px;
-  right: 10px;
-  z-index: 5;
+.list-row {
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 4px;
-  border: 1px solid var(--color-line);
-  border-radius: 10px;
-  background-color: #131a33e6;
-  box-shadow: 0 6px 18px -8px #000;
-}
-.graph-controls .btn {
-  min-width: 2rem;
-  min-height: 2rem;
-  gap: 0.375rem;
-  padding: 0.25rem 0.5rem;
+  gap: 0.75rem;
+  width: 100%;
+  min-height: 3.25rem;
+  padding: 0.5rem 0.75rem;
   border: 0;
+  border-radius: 0;
   background-color: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.list-row:hover {
+  background-color: var(--raised);
+}
+.list-row:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.list-row[aria-pressed="true"] {
+  outline: 2px solid var(--text);
+  outline-offset: 0;
+}
+.list-row[aria-pressed="true"]:focus-visible {
+  outline-offset: 2px;
+}
+.list-row-locked .list-row-title {
+  color: var(--muted);
+  font-weight: 500;
+}
+/* Recommended next: an ember bar on the left and a quiet fill; Available has neither. */
+.list-row-available[data-next="true"] {
+  background-color: var(--available-bg);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.list-row-available[data-next="true"] .list-row-title {
+  font-weight: 700;
+}
+.list-intro {
+  margin: 0 0 -0.75rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+.list-row-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.list-row-title {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.list-row-state,
+.list-row-meta {
+  color: var(--muted);
   font-size: 0.8125rem;
 }
-.graph-controls .btn:hover {
-  background-color: var(--color-surface-raised);
+.list-row-available .list-row-state {
+  color: var(--accent);
 }
-.graph-controls-divider {
-  align-self: stretch;
-  width: 1px;
-  margin: 4px 2px;
-  background-color: var(--color-line);
+.list-row-meta {
+  flex: none;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
-.graph-legend,
-.graph-legend-list {
+.state-icon-available {
+  color: var(--accent);
+}
+.state-icon-completed,
+.state-icon-conquered {
+  color: var(--done);
+}
+
+/* ---------- Skill Tree: inspector and phone sheet ---------- */
+
+.tree-body {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.tree-body > .tree-map,
+.tree-body > .tree-list {
+  flex: 1;
+  min-width: 0;
+}
+.inspector {
+  position: relative;
+  z-index: 8;
+  display: flex;
+  flex: 0 0 360px;
+  flex-direction: column;
+  gap: 0.75rem;
+  box-sizing: border-box;
+  width: 360px;
+  max-width: 100%;
+  padding: 1rem;
+  overflow-y: auto;
+  border-left: 1px solid var(--line);
+  background-color: var(--surface);
+  color: var(--text);
+}
+.inspector:focus-visible,
+.inspector-title:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.inspector[data-variant="overlay"] {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  box-shadow: var(--float-shadow);
+}
+/* The phone sheet's backdrop: covers the page (the top bar too), so nothing behind is usable. */
+.sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 31;
+  background-color: var(--overlay);
+}
+.inspector[data-variant="sheet"] {
+  z-index: 32;
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  width: auto;
+  max-height: 72dvh;
+  padding-top: 1.25rem;
+  border-left: 0;
+  border-top: 1px solid var(--line-strong);
+  border-radius: 10px 10px 0 0;
+  box-shadow: var(--float-shadow);
+}
+.sheet-handle {
+  position: absolute;
+  top: 0.5rem;
+  left: 50%;
+  width: 2.5rem;
+  height: 4px;
+  border-radius: 2px;
+  background-color: var(--line-strong);
+  transform: translateX(-50%);
+}
+.inspector-close {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+.inspector-close:hover {
+  background-color: var(--raised);
+}
+.inspector-close:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 0;
+}
+.inspector-title {
+  margin: 0;
+  padding-right: 2.5rem;
+  font-size: 1.125rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.inspector-state {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.375rem 0.75rem;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.25rem 0.75rem;
+  margin: 0;
+  font-size: 0.875rem;
+}
+.inspector-state-words {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+.inspector-meta {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.inspector-description {
+  margin: 0;
+  color: var(--text);
+}
+.inspector-action {
+  align-self: stretch;
+  justify-content: center;
+  text-align: center;
+}
+.inspector h3 {
+  margin: 0 0 0.375rem;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+  font-weight: 500;
+}
+.inspector-list {
+  display: grid;
+  gap: 0.25rem;
   margin: 0;
   padding: 0;
   list-style: none;
-  font-size: 0.8125rem;
 }
-.graph-legend .badge {
-  padding: 0 0.5rem;
-  font-size: 0.75rem;
-}
-/* In full screen the legend floats at the top-left. */
-.skill-graph-fullscreen .graph-legend {
-  position: absolute;
-  top: 0.875rem;
-  left: 1rem;
-  z-index: 5;
-}
-/* Full screen: the Adventure and its progress, above the legend. */
-.graph-where {
-  flex-direction: column;
-  gap: 4px;
-  border-radius: 6px;
-  background-color: #0b1020e6;
-}
-.graph-where p {
-  display: flex;
-  flex-wrap: wrap;
-  column-gap: 0.5rem;
+.inspector-none {
   margin: 0;
-  line-height: 1.25;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+.inspector-entry {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.875rem;
+  text-align: left;
+  cursor: pointer;
+}
+.inspector-entry:hover {
+  border-color: var(--line-strong);
+  background-color: var(--raised);
+}
+.inspector-entry:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.inspector-entry-plain {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.25rem 0;
+  font-size: 0.875rem;
+}
+.inspector-entry-name {
+  flex: 1;
+  min-width: 0;
   overflow-wrap: anywhere;
 }
-/* Only the progress text: the legend's badges keep their own colours. */
-.graph-where p span {
-  color: var(--color-muted);
+.inspector-entry-state {
+  flex: none;
+  color: var(--muted);
+  font-size: 0.75rem;
 }
-/* Where the block shares a row with the controls, a long name wraps before them. */
-@media (min-width: 961px) {
-  .skill-graph-fullscreen .graph-where {
-    max-width: calc(100% - 38rem);
+.inspector-part {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.375rem 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-size: 0.875rem;
+}
+.inspector-part span {
+  color: var(--muted);
+}
+.inspector-kind {
+  margin: 0;
+  font-size: 0.875rem;
+}
+/* The inspector fades in; reduced motion shows it at once. */
+@media (prefers-reduced-motion: no-preference) {
+  .inspector {
+    animation: inspector-in 180ms ease-out;
   }
 }
-/* Text for screen readers only (including each icon-only control's name). */
-.graph-legend li,
-.graph-controls .btn {
-  position: relative;
+@keyframes inspector-in {
+  from {
+    opacity: 0;
+  }
 }
-.graph-sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
+/* Over the canvas edge, the List keeps its rows clear; on a phone, the sheet's height. */
+@media (min-width: 761px) and (max-width: 1100px) {
+  .tree-body[data-inspector] > .tree-list {
+    padding-right: calc(360px + 1rem);
+  }
+}
+@media (max-width: 760px) {
+  .tree-body[data-inspector] > .tree-list {
+    padding-bottom: 60dvh;
+  }
+}
+
+/* ---------- Skill Tree workspace: top bar and map ---------- */
+
+/* The map workspace opts out of the 72 rem page cap: it fills the space beside the sidebar. */
+main.tree-page {
+  max-width: none;
+  margin-inline: 0;
+}
+.tree-page {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+/* A page with the workspace bounds the shell to the window. The content column takes what
+ * the public header or the phone top bar leaves (beside the sidebar, the whole window),
+ * and the workspace fills that column; a footer follows below the fold, scrolling inside
+ * the column. */
+.shell:has(.tree-workspace) {
+  flex: none;
+  height: 100dvh;
+  min-height: 0;
+}
+.shell:has(.tree-workspace) > .shell-content {
+  min-height: 0;
+  overflow-y: auto;
+}
+.shell:has(.tree-workspace) .tree-page {
+  flex: 0 0 100%;
+  min-height: 0;
+}
+.tree-workspace {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.tree-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 1rem;
+  min-height: 52px;
+  padding-inline: 1rem;
+  border-bottom: 1px solid var(--line);
+  background-color: var(--surface);
+}
+/* One line, cut with an ellipsis; the full name is the tooltip and the heading's text. */
+.tree-bar-name {
+  flex: 1 1 8rem;
+  min-width: 0;
+  margin: 0;
   overflow: hidden;
-  clip-path: inset(50%);
+  font-size: 1rem;
+  line-height: 1.5;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* The Locked Skill message, over the canvas; skill-graph.tsx sets its top. Clicks and
- * drags pass through it to the graph. */
-.locked-message {
-  position: absolute;
-  left: 0.5rem;
-  z-index: 1;
-  max-width: calc(100% - 1rem);
-  margin: 0;
-  padding: 0.25rem 0.5rem;
-  background-color: var(--color-surface);
-  border: 1px solid var(--color-line);
-  border-radius: 0.5rem;
-  pointer-events: none;
+.tree-bar-progress {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.5rem;
 }
-/* Where the labelled controls leave no room beside them, the full-screen legend sits
- * below them. */
-@media (max-width: 960px) {
-  .skill-graph-fullscreen .graph-legend {
-    top: 3.75rem;
-  }
+.tree-bar-count {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  white-space: nowrap;
 }
-/* On a phone the controls show only their icons, and the full-screen legend wraps
- * beside them. */
-@media (max-width: 640px) {
-  .graph-controls {
-    gap: 2px;
+.tree-bar-progress .meter {
+  width: 6rem;
+}
+.tree-bar-boss {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 0.375rem;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  white-space: nowrap;
+}
+.tree-bar-continue {
+  min-height: 2rem;
+  padding: 0.25rem 0.75rem;
+  font-size: 0.875rem;
+}
+@media (max-width: 760px) {
+  /* Phone: edge to edge, two rows (count, meter, Boss Quest / Map-List, Continue). The
+   * shell's top bar shows the Adventure name, so the h1 is visually hidden. Placed after
+   * the base .tree-bar-* rules so these overrides win. */
+  main.tree-page {
+    padding: 0;
   }
-  .graph-legend {
-    row-gap: 2px;
+  .tree-bar {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 0.25rem 0.75rem;
+    box-sizing: border-box;
+    width: 100%;
+    margin: 0;
+    padding-block: 0.375rem;
+    padding-inline: 1rem;
   }
-  .graph-controls .btn {
-    min-width: 1.75rem;
-    padding: 0.25rem 0.375rem;
-  }
-  /* Two short rows, about as tall as the controls beside them. */
-  .skill-graph-fullscreen .graph-legend {
-    top: 0.875rem;
-    max-width: calc(100% - 12.5rem);
-    gap: 2px 4px;
-  }
-  .skill-graph-fullscreen .graph-legend li {
-    display: flex;
-  }
-  .skill-graph-fullscreen .graph-legend .badge {
-    gap: 4px;
-    padding: 0 6px;
-  }
-  .skill-graph-fullscreen .graph-legend svg {
-    width: 14px;
-    height: 14px;
-  }
-  /* The Adventure and progress stay short, so the first level stays near the top. */
-  .skill-graph-fullscreen .graph-where {
-    top: 0;
-    gap: 0;
-  }
-  .skill-graph-fullscreen .graph-where p {
-    font-size: 0.6875rem;
-    line-height: 12px;
-  }
-  .skill-graph-fullscreen .graph-legend-list {
-    gap: 2px 4px;
-  }
-  .skill-graph-fullscreen .graph-legend .badge {
-    line-height: 16px;
-  }
-  .graph-btn-label {
+  .tree-bar-name {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -929,184 +1624,463 @@ progress.meter::-moz-progress-bar {
     clip-path: inset(50%);
     white-space: nowrap;
   }
+  .tree-bar-progress {
+    min-width: 0;
+  }
+  .tree-bar-progress .meter {
+    width: 3.5rem;
+  }
+  /* The bar has room for the name, the progress and the view toggle: the Boss Quest is in
+   * the List's Boss section and on the map. */
+  .tree-bar-boss {
+    display: none;
+  }
+  .tree-bar .view-toggle {
+    grid-area: 2 / 1;
+    justify-self: start;
+  }
+  .view-toggle .btn {
+    min-height: 44px;
+  }
+  .tree-bar-continue {
+    grid-area: 2 / 2;
+    justify-self: end;
+    min-height: 2.25rem;
+    padding-inline: 0.625rem;
+    white-space: nowrap;
+  }
 }
-/* A card's height comes from its content; the layout may stretch it to its level's. */
-.skill-node,
-.boss-node {
+@media (max-width: 420px) {
+  .tree-bar {
+    column-gap: 0.5rem;
+  }
+  .tree-bar-progress .meter {
+    width: 2.5rem;
+  }
+}
+.tree-map {
   display: flex;
+  flex: 1;
   flex-direction: column;
-  border-radius: 12px;
-  color: var(--color-foreground);
+  min-height: 0;
 }
-.skill-node-content {
+.tree-list {
   display: flex;
+  flex: 1;
   flex-direction: column;
-  gap: 8px;
-  min-width: 0;
-  padding: 10px 12px;
+  gap: 1.5rem;
+  min-height: 0;
+  padding: 1.5rem 1rem 2rem;
+  overflow: auto;
 }
-/* The Skill's name, 16 px at zoom 1, wrapping in full. */
-.skill-node-name {
-  display: block;
-  min-width: 0;
-  min-height: 1.3rem;
-  padding: 0;
-  border: 0;
+/* The List keeps a readable width, starting at the top bar's left padding. */
+.tree-list > * {
+  width: 100%;
+  max-width: 46rem;
+}
+@media (max-width: 760px) {
+  .tree-list {
+    padding: 1rem;
+  }
+}
+
+/* The map: an open canvas, so the page background shows through. */
+.skill-graph-wrap {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.skill-graph {
+  position: relative;
+  flex: 1;
+  width: 100%;
+  min-height: 0;
   background: transparent;
-  color: inherit;
-  font-size: 1rem;
-  font-weight: 600;
-  line-height: 1.3;
-  overflow-wrap: anywhere;
-  text-align: left;
 }
-a.skill-node-name,
-button.skill-node-name {
-  text-decoration: none;
-  cursor: pointer;
+/* Hidden until the first view is applied. */
+.skill-graph-pending .react-flow__viewport {
+  opacity: 0;
 }
-a.skill-node-name {
-  color: var(--color-foreground);
+.skill-graph .react-flow {
+  --xy-background-color: transparent;
+  background-color: transparent;
 }
-a.skill-node-name:hover,
-a.skill-node-name:focus-visible,
-button.skill-node-name:hover,
-button.skill-node-name:focus-visible {
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-.skill-node-completed a.skill-node-name,
-.boss-node-name {
-  color: #ffe6ad;
-}
-.skill-node-locked .skill-node-name {
-  color: var(--color-muted);
-  font-weight: 500;
-}
-/* State, Completion kind and reward: one row that wraps. */
-.skill-node-meta {
+/* The map toolbar: 44 px under the canvas, which ends at its top edge. Controls on the
+ * left, the key on the right; flat, no shadow. */
+.map-toolbar {
+  position: relative;
   display: flex;
-  flex-wrap: wrap;
+  flex: none;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  font-size: 0.75rem;
-  line-height: 20px;
+  gap: 0.75rem;
+  height: 44px;
+  padding-inline: 0.75rem;
+  border-top: 1px solid var(--line);
+  background-color: var(--surface);
 }
-.skill-node-status {
-  display: inline-flex;
-  flex-wrap: wrap;
+.map-toolbar-end {
+  display: flex;
+  flex: none;
   align-items: center;
-  gap: 6px;
+  gap: 0.75rem;
 }
-.skill-node-meta svg {
-  width: 14px;
-  height: 14px;
-}
-.skill-node-meta .badge {
-  gap: 4px;
-  padding: 0 8px;
+.map-credit {
   font-size: 0.75rem;
-  line-height: 20px;
+  text-decoration: underline;
 }
-.skill-node-reward {
-  color: var(--color-muted);
+.map-controls-wrap {
+  position: relative;
+  min-width: 0;
+}
+.map-controls {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.map-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  min-width: 32px;
+  height: 32px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 6px;
+  background-color: transparent;
+  color: var(--text);
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+.map-btn:hover {
+  background-color: var(--raised);
+}
+.map-btn {
+  flex: none;
+  white-space: nowrap;
+}
+.map-btn-text {
+  padding-inline: 8px;
+}
+/* On a phone the buttons are 44 px tall; Fit and Next keep their text labels (the
+ * shortcuts button is for keyboards and stays hidden). */
+@media (max-width: 760px) {
+  .map-btn-help {
+    display: none;
+  }
+  .map-btn {
+    min-width: 44px;
+    height: 44px;
+  }
+  /* The 44 px buttons plus the toolbar's 1 px top border. */
+  .map-toolbar {
+    height: 45px;
+  }
+  .map-key-toggle,
+  .map-help-close {
+    min-height: 44px;
+  }
+}
+.map-zoom {
+  min-width: 3.25rem;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.map-divider {
+  align-self: stretch;
+  width: 1px;
+  margin: 4px 2px;
+  background-color: var(--line);
+}
+/* The shortcut list sits above the controls, so it covers none of them. */
+.map-help {
+  position: absolute;
+  bottom: calc(100% + 12px);
+  left: 0;
+  z-index: 5;
+  width: 17rem;
+  max-width: calc(100vw - 24px);
+  padding: 0.75rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background-color: var(--surface);
+  font-size: 0.875rem;
+}
+.map-help dl {
+  display: grid;
+  gap: 0.375rem;
+  margin: 0 0 0.75rem;
+}
+.map-help dl > div {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+.map-help dt {
+  min-width: 2.5rem;
+}
+.map-help dd {
+  margin: 0;
+}
+.map-help kbd {
+  display: inline-block;
+  min-width: 1.75rem;
+  padding: 0.0625rem 0.375rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  background-color: var(--raised);
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  text-align: center;
+}
+.map-help-close {
+  min-height: 32px;
+  padding: 0 0.75rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  cursor: pointer;
+}
+/* The key, right of the toolbar: three items, or a "Key" button where they do not fit. */
+.map-key {
+  position: relative;
+  flex: none;
+}
+.map-key ul {
+  display: flex;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  color: var(--muted);
+  font-size: 0.75rem;
+  list-style: none;
+}
+.map-key li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+.map-key-toggle {
+  display: none;
+  height: 32px;
+  padding: 0 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background-color: var(--surface);
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+.key-available {
+  color: var(--accent);
+}
+.key-completed {
+  color: var(--done);
+}
+/* Up to the sidebar's rail boundary (1100 px), like WIDE_QUERY's complement. */
+@media (max-width: 1100px) {
+  .map-key-toggle {
+    display: inline-flex;
+    align-items: center;
+  }
+  /* Opens upward, like the shortcuts list. */
+  .map-key ul {
+    position: absolute;
+    right: 0;
+    bottom: calc(100% + 8px);
+    z-index: 5;
+    display: none;
+    flex-direction: column;
+    gap: 0.375rem;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--line-strong);
+    border-radius: 10px;
+    background-color: var(--surface);
+  }
+  .map-key[data-open] ul {
+    display: flex;
+  }
+}
+/* A 320 px toolbar: tighter, so the controls and the Key button fit one row. */
+@media (max-width: 420px) {
+  .map-toolbar {
+    gap: 0.25rem;
+    padding-inline: 0.5rem;
+  }
+  .map-btn-text {
+    padding-inline: 4px;
+  }
+  .map-btn {
+    min-width: 44px;
+    padding-inline: 4px;
+  }
+  .map-controls {
+    gap: 0;
+  }
+  .map-toolbar-end {
+    gap: 0.375rem;
+  }
+  /* The zoom percentage makes room for the Fit and Next labels. */
+  .map-zoom {
+    display: none;
+  }
+  .map-key-toggle {
+    padding: 0 0.5rem;
+  }
+}
+/* A node: 280 × 60 px, one button over all of it holding the text. */
+.skill-node,
+.boss-node {
+  position: relative;
+  box-sizing: border-box;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background-color: var(--surface);
+  color: var(--text);
+}
+.boss-node {
+  border-radius: 10px;
+}
+.node-button {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  /* Packed: the title, a fixed gap, then the state line, centred in the node. */
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 0 12px;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.node-button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+.node-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+.node-icon {
+  flex: none;
+  margin-top: 1px;
+}
+/* Two lines at most; the full name is the tooltip. */
+.skill-node-name {
+  display: -webkit-box;
+  min-width: 0;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 16px;
+  overflow-wrap: anywhere;
+}
+.node-foot {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 14px;
+}
+.node-state {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.node-reward {
+  flex: none;
+  color: var(--muted);
+  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.skill-node-reward strong {
-  color: #ffe6ad;
-  font-weight: 600;
+/* Locked: dashed and quiet. Available: accent edge. Completed: quiet line. */
+.skill-node-locked,
+.boss-node-locked {
+  border: 1px dashed var(--line-strong);
 }
-.boss-node-play {
-  min-height: 1.75rem;
-  padding: 0.125rem 0.625rem;
-  font-size: 0.75rem;
-}
-.skill-node-locked {
-  border: 1px dashed #6a77b0aa;
-  background-color: #10162e;
+.skill-node-locked .skill-node-name {
+  color: var(--faint);
+  font-weight: 500;
 }
 .skill-node-available {
-  border: 1.5px solid var(--color-accent);
-  background-color: var(--color-surface-raised);
-  box-shadow:
-    0 0 0 4px #9fb0ff1c,
-    0 8px 18px -10px #000;
+  border: 1px solid var(--accent);
 }
-.skill-node-completed {
-  border: 1.5px solid #ffd36bb3;
-  background: linear-gradient(180deg, #ffd36b14, #ffd36b00 70%), #171d3a;
-  box-shadow: 0 8px 18px -10px #000;
+.skill-node-available .node-icon,
+.skill-node-available [data-state="available"],
+.skill-node-recommended .node-icon,
+.skill-node-recommended .node-state,
+.boss-node-available .node-icon,
+.boss-node-available .node-state {
+  color: var(--accent);
 }
-.boss-node {
-  border: 2px solid #ffd36bcc;
-  background-color: var(--color-surface-raised);
-  box-shadow: 0 0 0 4px #ffd36b12;
+.skill-node-completed .skill-node-name {
+  color: var(--done-text);
 }
-.boss-node-locked {
-  border: 2px dashed #ffd36b66;
-  box-shadow: none;
+.skill-node-completed .node-icon,
+.boss-node-conquered .node-icon {
+  color: var(--done);
 }
-/* The name's link or button covers its whole Skill card, borders included. */
-.skill-node,
-.boss-node-locked {
-  position: relative;
+/* The next step: a 2 px accent border and fill. */
+.skill-node-recommended,
+.boss-node-available {
+  border: 2px solid var(--accent);
+  background-color: var(--available-bg);
 }
-/* A button shrinks to its text; the Boss Quest's name keeps the card's width. */
-button.boss-node-name {
-  width: 100%;
+.boss-node-conquered {
+  border: 2px solid var(--done);
 }
-.skill-node a.skill-node-name::after,
-.skill-node button.skill-node-name::after,
-.boss-node button.skill-node-name::after {
-  content: "";
-  position: absolute;
-  inset: -2px;
-  z-index: 1;
-  border-radius: inherit;
+/* The node under the pointer or holding keyboard focus takes the emphasis: a --text border. */
+.skill-node:hover,
+.boss-node:hover,
+.skill-node[data-highlighted],
+.boss-node[data-highlighted] {
+  border-color: var(--text);
 }
-.skill-node-locked:hover {
-  border-color: var(--color-line);
+/* Its neighbours (the other ends of the lit lines) keep their state border: a Locked or
+ * Completed one steps up to --muted, and an accent (Available, Recommended next) border
+ * is never replaced. No ring. */
+.skill-node-locked[data-related],
+.boss-node-locked[data-related],
+.skill-node-completed[data-related] {
+  border-color: var(--muted);
 }
-.skill-node-available:hover {
-  border-color: var(--color-foreground);
-}
-.skill-node-completed:hover {
-  border-color: var(--color-gold);
-}
-/* A card at the other end of a highlighted line, ringed inside its border box so the
- * canvas edge never cuts the ring. The focus outline below wins. */
-.skill-node[data-related],
-.boss-node[data-related] {
-  outline: 2px solid var(--color-foreground);
-  outline-offset: -5px;
-}
-/* Lines take no pointer, so one drawn over a card's edge can't end its hover. */
+/* Lines take no pointer, so one drawn over a node's edge can't end its hover. */
 .react-flow .react-flow__edge,
 .react-flow .react-flow__edge path {
   pointer-events: none;
 }
-/* Every line has the same width; a Completed Skill's lines are gold. */
+/* Every line is 2 px on the screen at any zoom (non-scaling) and solid, so it keeps 3:1;
+ * only a line between two Completed Skills uses --edge-done. */
 .react-flow .react-flow__edge-path {
-  stroke: var(--color-line);
-  stroke-width: 1.5;
+  stroke: var(--line-strong);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
 }
 .react-flow .edge-lit .react-flow__edge-path {
-  stroke: var(--color-gold);
-  stroke-opacity: 0.8;
+  stroke: var(--edge-done);
 }
-/* While a card is highlighted its lines turn brighter and the rest fade, arrowheads
- * too. Widths stay the same. */
-.react-flow .edge-highlight .react-flow__edge-path {
-  stroke: var(--color-accent);
-}
+/* While a node is highlighted its lines turn to --text and the rest step down to --line. */
+.react-flow .edge-highlight .react-flow__edge-path,
 .react-flow .edge-lit.edge-highlight .react-flow__edge-path {
-  stroke: var(--color-gold);
-  stroke-opacity: 1;
+  stroke: var(--text);
 }
-.react-flow .react-flow__edge.edge-faded {
-  opacity: 0.2;
+.react-flow .react-flow__edge.edge-faded .react-flow__edge-path,
+.react-flow .edge-lit.edge-faded .react-flow__edge-path {
+  stroke: var(--line);
 }
 /* The handles only anchor the lines (nothing can be connected), so they are not shown. */
 .react-flow .react-flow__handle {
@@ -1126,7 +2100,7 @@ button.boss-node-name {
   min-width: 1.5rem;
   /* A target of at least 24 px, even where a node passes under it. */
   line-height: 1.5rem;
-  color: var(--color-accent);
+  color: var(--muted);
 }
 .react-flow .react-flow__node,
 .react-flow .react-flow__handle {
@@ -1136,8 +2110,42 @@ button.boss-node-name {
 /* A Skill node with keyboard focus inside it is clearly marked. */
 .skill-node:focus-within,
 .boss-node:focus-within {
-  outline: 2px solid var(--color-gold);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
+}
+/* The selected node: a 2 px --text outline. Nodes outside its chain and unlocks step
+ * down to --line borders and --faint text (colour, never opacity on text). */
+.skill-node[data-selected],
+.boss-node[data-selected] {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+  border-color: var(--text);
+}
+.skill-node[data-dimmed],
+.boss-node[data-dimmed] {
+  border-color: var(--line);
+  background-color: var(--canvas);
+}
+/* A node in the selected chain or its unlocks reads at full strength, Locked ones too:
+ * name in --text and a --line-strong border (Locked stays dashed). Accent borders stay. */
+.skill-node[data-chain] .skill-node-name,
+.boss-node[data-chain] .skill-node-name {
+  color: var(--text);
+}
+.skill-node-locked[data-chain]:not([data-related]),
+.boss-node-locked[data-chain]:not([data-related]),
+.skill-node-completed[data-chain]:not([data-related]) {
+  border-color: var(--line-strong);
+}
+.skill-node[data-dimmed] .skill-node-name,
+.skill-node[data-dimmed] .node-state,
+.skill-node[data-dimmed] .node-reward,
+.skill-node[data-dimmed] .node-icon,
+.boss-node[data-dimmed] .skill-node-name,
+.boss-node[data-dimmed] .node-state,
+.boss-node[data-dimmed] .node-reward,
+.boss-node[data-dimmed] .node-icon {
+  color: var(--faint);
 }
 
 /* ---------- Small screens and confirmations ---------- */
@@ -1145,20 +2153,32 @@ button.boss-node-name {
 dialog.confirm-dialog {
   margin: auto;
   max-width: min(32rem, calc(100vw - 2rem));
-  background-color: var(--color-surface-raised);
-  color: var(--color-foreground);
-  border: 2px solid var(--color-line);
-  border-radius: 0.5rem;
+  background-color: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  box-shadow: var(--float-shadow);
+}
+/* Room between the explanation and the "Type DELETE" label. */
+dialog.confirm-dialog p.delete-account-text {
+  margin-bottom: 1rem;
+}
+/* Focus moves into a confirmation by script, which Chrome does not ring: always show it. */
+dialog.confirm-dialog :focus {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
 }
 dialog.confirm-dialog::backdrop {
-  background-color: #050814cc;
+  background-color: var(--overlay);
 }
 main {
+  --page-pad: 2rem;
   overflow-wrap: anywhere;
 }
 @media (max-width: 40rem) {
   main {
-    padding: 1rem;
+    --page-pad: 1rem;
+    padding: var(--page-pad);
   }
 }
 
@@ -1168,20 +2188,89 @@ dialog.level-up {
   margin: auto;
   max-width: 28rem;
   padding: 1.5rem;
-  background-color: var(--color-surface-raised);
-  color: var(--color-foreground);
-  border: 2px solid var(--color-gold);
-  border-radius: 0.5rem;
-  box-shadow: 0 0 24px #ffd36b66;
+  background-color: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  box-shadow: var(--float-shadow);
 }
 dialog.level-up::backdrop {
-  background-color: #050814cc;
+  background-color: var(--overlay);
 }
+/* Newly Available Skills: flat rows, icon, state word and link on one baseline. */
+.newly-available-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* Centred, with one line height for both: a flex baseline would follow the icon. */
 .newly-available {
-  border: 1px solid var(--color-accent);
-  border-radius: 0.375rem;
-  padding: 0.25rem 0.5rem;
-  box-shadow: 0 0 8px #9fb0ff66;
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  padding: 0.375rem 0;
+  border-top: 1px solid var(--line);
+  font-size: 0.9375rem;
+  line-height: 1.5rem;
+}
+/* The state word shares the link's size and line height, so the baselines meet. */
+.newly-available .badge {
+  font-size: 0.9375rem;
+  line-height: 1.5rem;
+  font-weight: 500;
+}
+.newly-available-link {
+  font-size: 0.9375rem;
+  line-height: 1.5rem;
+  font-weight: 600;
+  text-decoration: underline;
+  min-width: 0;
+}
+/* A result heading focused from script (tabindex -1) is not keyboard-focusable, so it shows
+ * no ring; focus still moves there. Interactive elements keep their rings. */
+:is(h1, h2, h3, h4)[tabindex="-1"]:focus {
+  outline: none;
+}
+.moment-headline {
+  font-size: 2rem;
+  line-height: 2.375rem;
+  font-weight: 600;
+}
+/* Inside a Quest section, `.quest-section h2` (0,1,1) would otherwise shrink a moment
+ * headline such as the Level-up's; this selector (0,2,0) keeps the moment size there. */
+.quest-section .moment-headline {
+  font-size: 2rem;
+  line-height: 2.375rem;
+}
+.adventure-progress-line {
+  color: var(--text);
+}
+.level-up-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+  text-align: center;
+}
+/* The ring fills in the Done colour: reaching a Level is a completion. */
+.level-up .level-ring-value {
+  stroke: var(--done);
+}
+.level-up-gained {
+  font-family: var(--font-mono);
+  font-size: 1.125rem;
+  font-weight: 600;
+  color: var(--text);
+}
+.level-up-note {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+.list-conquered {
+  margin: 0;
+  color: var(--text);
 }
 /* Completion and reward summaries: one style for Quest passed, Completed Skills and the Boss Quest. */
 .summary {
@@ -1190,10 +2279,60 @@ dialog.level-up::backdrop {
   gap: 0.75rem;
   padding: 1rem;
 }
+/* The one facts line of a result: body size, mono numbers only (via .mono-meta). */
 .xp-reward {
-  font-size: 1.5rem;
-  font-weight: 700;
-  color: var(--color-gold);
+  color: var(--text);
+}
+/* Mono numbers at the line's own size (Plex Mono and Plex Sans share a line). */
+.xp-reward .facts-num {
+  font-family: var(--font-mono);
+  font-size: inherit;
+  white-space: nowrap;
+}
+/* "Level 1, 100 / 200 XP" must not read as "Level 1,100": the body-font space after the comma
+ * is about 3 px, so the numbers that follow it get a clear gap of their own. */
+.xp-reward .facts-after-comma {
+  margin-inline-start: 0.375rem;
+}
+.result-heading .result-score {
+  margin-left: 0.25rem;
+  font-family: var(--font-mono);
+  font-size: 1rem;
+  font-weight: 500;
+  color: var(--text);
+}
+/* Missed questions of a failed review: a divided list, no cards, bars or markers. */
+.missed-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.missed-list > li {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding-block: 0.875rem;
+  border-top: 1px solid var(--line);
+}
+.missed-list > li:first-child {
+  border-top: 0;
+}
+.missed-question {
+  font-weight: 600;
+}
+.missed-rationale {
+  color: var(--muted);
+}
+/* Inline code: a fill and no border, in the mono face. */
+.inline-code {
+  padding: 0.1em 0.4em;
+  border-radius: 0.25rem;
+  background-color: var(--color-surface-raised);
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  font-weight: 400;
 }
 .summary-actions {
   display: flex;
@@ -1201,18 +2340,9 @@ dialog.level-up::backdrop {
   align-items: center;
   gap: 0.75rem;
 }
-.summary-next {
-  color: var(--color-muted);
-}
-/* Why that step is recommended: a line of its own under the actions. */
-.summary-why {
-  flex-basis: 100%;
-  color: var(--color-muted);
-  font-size: 0.875rem;
-}
 .review-item {
   border: 1px solid var(--color-line);
-  border-radius: 0.5rem;
+  border-radius: 6px;
   padding: 0.5rem 0.75rem;
 }
 .review-item > summary {
@@ -1233,30 +2363,32 @@ dialog.level-up::backdrop {
   align-items: center;
   gap: 0.25rem;
   font-size: 0.875rem;
-  font-weight: 700;
+  font-weight: 600;
 }
 /* Knowledge Quest results: passed and failed share one shape; edge, icon and words differ. */
-.card.result {
-  border-width: 2px;
-  padding: 1.25rem;
+/* Flat: a 2 px rule above, in the outcome's colour; the icon and words carry the meaning. */
+.result {
+  padding-top: 1rem;
+  border-top: 2px solid var(--line-strong);
   /* Room for the "Knowledge Quest" heading above the result. */
   scroll-margin-top: 4.5rem;
 }
-.card.result-passed {
-  border-color: var(--color-gold);
+.result-passed {
+  border-top-color: var(--done);
 }
-.card.result-failed {
-  border-color: var(--color-danger);
+.result-failed {
+  border-top-color: var(--color-danger);
 }
 .result-heading {
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  font-size: 1.5rem;
-  font-weight: 700;
+  font-size: 1rem;
+  line-height: 1.375rem;
+  font-weight: 600;
 }
 .result-passed .result-heading {
-  color: var(--color-gold);
+  color: var(--done);
 }
 .result-failed .result-heading {
   color: var(--color-danger);
@@ -1265,34 +2397,21 @@ dialog.level-up::backdrop {
   font-size: 1.125rem;
   font-weight: 600;
 }
-.wrong-question {
-  padding: 0.5rem 0.75rem;
-  border: 1px solid var(--color-line);
-  border-left: 6px solid var(--color-danger);
-  border-radius: 0.5rem;
-}
-/* The question wraps in its own column, so the marker always sits at the top right. */
-.wrong-question-top {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: start;
-  gap: 0.25rem 1rem;
-}
 .mark {
   display: inline-flex;
   align-items: center;
   gap: 0.25rem;
   font-size: 0.875rem;
-  font-weight: 700;
+  font-weight: 600;
 }
 .mark-incorrect {
   color: var(--color-danger);
 }
 .mark-correct {
-  color: var(--color-gold);
+  color: var(--done);
 }
 .mark-chosen {
-  color: var(--color-accent);
+  color: var(--text);
 }
 .review-options {
   display: flex;
@@ -1306,11 +2425,11 @@ dialog.level-up::backdrop {
   gap: 0.25rem;
   padding: 0.5rem 0.75rem;
   border: 2px solid var(--color-line);
-  border-radius: 0.5rem;
+  border-radius: 6px;
 }
-/* A gold edge for the correct option; a thick left bar for the chosen one. */
+/* A green edge for the correct option; a thick left bar for the chosen one. */
 .review-option[data-correct] {
-  border-color: var(--color-gold);
+  border-color: var(--done);
 }
 .review-option[data-chosen] {
   border-left-width: 8px;
@@ -1326,18 +2445,19 @@ dialog.level-up::backdrop {
   display: flex;
   flex-wrap: wrap;
   gap: 0.25rem 1.5rem;
-  padding: 0.75rem 1rem;
-  border: 1px solid var(--color-accent);
-  border-radius: 0.5rem;
-  background-color: var(--color-surface);
-  font-weight: 600;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
 }
 .quest-note {
   color: var(--color-muted);
   font-size: 0.875rem;
 }
 .quest-jump {
-  color: var(--color-accent);
+  color: var(--text);
   font-weight: 600;
   text-decoration: underline;
 }
@@ -1345,34 +2465,380 @@ dialog.level-up::backdrop {
   scroll-margin-top: 1rem;
 }
 
+/* The Conquered moment: a flat panel with a --done rule above; no glow, no gradient. */
 .celebration {
-  background-color: var(--color-surface-raised);
-  border: 2px solid var(--color-gold);
-  border-radius: 0.5rem;
-  box-shadow: 0 0 20px #ffd36b55;
+  background-color: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  max-width: 70ch;
+  padding: 1.5rem;
+  /* Clear of the sticky top bar when it is scrolled into view. */
+  scroll-margin-top: 4.5rem;
+}
+@media (max-width: 40rem) {
+  .celebration {
+    padding: 1rem;
+  }
+}
+section.celebration[data-testid="celebration"] {
+  border-top-color: var(--done);
+}
+.celebration-head {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+.celebration-icon {
+  flex: none;
+  color: var(--done);
+}
+.celebration-name {
+  margin: 0;
+  color: var(--muted);
+  font-size: 1.125rem;
+  font-weight: 500;
+}
+.tree-mini {
+  display: block;
+  width: 100%;
+  max-width: 30rem;
+  height: auto;
+  max-height: 18rem;
+  align-self: flex-start;
+}
+.tree-mini-node rect {
+  fill: var(--surface);
+  stroke: var(--done);
+  stroke-width: 4;
+}
+.tree-mini-boss rect {
+  stroke-width: 8;
+}
+.tree-mini-check {
+  fill: none;
+  stroke: var(--done);
+  stroke-width: 9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* The map's connector weight (1.5 px at any scale), so a small copy's lines do not bunch. */
+.tree-mini-line {
+  fill: none;
+  stroke: var(--edge-done);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+/* A miniature drawn with states (the Home Continue panel). */
+.tree-mini-available rect {
+  stroke: var(--accent);
+  fill: var(--available-bg);
+}
+.tree-mini-locked rect {
+  stroke: var(--line-strong);
+  stroke-dasharray: 10 8;
+}
+.tree-mini-line.tree-mini-idle {
+  stroke: var(--line-strong);
+}
+
+/* ---------- Home: Continue panel, Adventure rows, Starter Trees ---------- */
+.home {
+  display: flex;
+  flex-direction: column;
+  gap: 2rem;
+}
+.home-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-width: 0;
+}
+.continue-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 16rem);
+  gap: 1.5rem;
+  align-items: center;
+}
+@media (max-width: 760px) {
+  .continue-panel {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
+  }
+}
+.continue-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-width: 0;
+}
+.continue-eyebrow {
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+.continue-goal {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+}
+.continue-panel .tree-mini {
+  max-width: 100%;
+  max-height: 14rem;
+  align-self: center;
+  justify-self: center;
+}
+@media (max-width: 640px) {
+  .continue-panel .tree-mini {
+    display: none;
+  }
+}
+.adv-row-time {
+  display: block;
+  white-space: nowrap;
+}
+.adv-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  /* One set of tracks for every row: the name column fits the widest name, the meter takes the rest. */
+  grid-template-columns: fit-content(24rem) minmax(10rem, 1fr) max-content auto;
+  column-gap: 1.5rem;
+}
+.adv-row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  row-gap: 0.5rem;
+  padding: 0.75rem 0;
+  border-top: 1px solid var(--line);
+}
+.adv-row:first-child {
+  border-top: 0;
+}
+/* The rename form, error and delete confirmation take the row's full width. */
+.adv-row > .w-full {
+  grid-column: 1 / -1;
+}
+@media (max-width: 760px) {
+  .adv-list {
+    display: block;
+  }
+  .adv-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 1rem;
+  }
+  .adv-row-progress {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  .adv-row-meta {
+    grid-column: 1;
+    grid-row: 3;
+  }
+  .adv-row-menu {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .adv-row-menu > .btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+.adv-row-main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+}
+.adv-row-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.adv-row-goal {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+.adv-row-progress {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.8125rem;
+}
+.adv-row-meta {
+  /* "Last played" and the time sit on lines of their own, the time on one line, so the
+     row keeps its height when LocalTime swaps UTC for local time at hydration. */
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+.adv-row-menu {
+  position: relative;
+}
+.row-menu-panel {
+  position: absolute;
+  top: calc(100% + 0.25rem);
+  right: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  min-width: 9rem;
+  padding: 0.375rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background-color: var(--surface);
+  box-shadow: var(--float-shadow);
+}
+.row-menu-panel[hidden] {
+  display: none;
+}
+.row-menu-panel .menu-item.menu-danger {
+  color: var(--danger);
+}
+.starter-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.starter-row {
+  border-top: 1px solid var(--line);
+}
+.starter-row:first-child {
+  border-top: 0;
+}
+.starter-row-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1.5rem;
+  padding: 0.75rem 0;
+}
+.starter-row-main {
+  flex: 1 1 18rem;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+}
+.home-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+@media (max-width: 760px) {
+  .home-steps {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.home-step {
+  display: flex;
+  gap: 0.75rem;
+  align-items: baseline;
+}
+.home-step-number {
+  flex: none;
+  font-family: var(--font-mono);
+  color: var(--muted);
+  font-weight: 600;
+}
+
+/* The Boss Quest's two parts: numbered steps, flat, each with its state and action. */
+.boss-framing {
+  margin: 0;
+  max-width: 68ch;
+}
+.boss-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.boss-step {
+  display: grid;
+  grid-template-columns: 2rem minmax(0, 1fr);
+  gap: 0 0.75rem;
+  padding-block: 1.5rem;
+  border-top: 1px solid var(--line);
+}
+.boss-step:first-child {
+  border-top: 2px solid var(--line-strong);
+}
+.boss-step-number {
+  display: inline-flex;
+  align-items: baseline;
+  color: var(--muted);
+  font-weight: 600;
+}
+.boss-step-main {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  min-width: 0;
+}
+.boss-step-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+}
+.boss-step-head h2 {
+  font-size: 1rem;
+  line-height: 1.375rem;
+}
+.boss-step-note {
+  margin: 0;
+  color: var(--muted);
 }
 
 @keyframes xp-pop {
   0% {
     transform: scale(1);
-    text-shadow: none;
   }
   40% {
-    transform: scale(1.35);
-    text-shadow: 0 0 8px var(--color-gold);
+    transform: scale(1.2);
   }
   100% {
     transform: scale(1);
-    text-shadow: none;
   }
 }
-@keyframes available-pulse {
-  0%,
-  100% {
-    box-shadow: 0 0 4px #9fb0ff66;
+/* A newly Available Skill: the border starts at full strength and settles, once. */
+@keyframes new-border {
+  from {
+    border-color: var(--text);
   }
-  50% {
-    box-shadow: 0 0 18px 4px #9fb0ffcc;
+}
+@keyframes ring-fill {
+  from {
+    stroke-dasharray: var(--ring-from) var(--ring-c);
+  }
+  to {
+    stroke-dasharray: var(--ring-to) var(--ring-c);
+  }
+}
+@keyframes line-fill {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
   }
 }
 @keyframes bar-grow {
@@ -1398,13 +2864,11 @@ dialog.level-up::backdrop {
   }
 }
 @keyframes celebrate-in {
-  0% {
+  from {
     opacity: 0;
-    transform: translateY(-12px) scale(0.96);
   }
-  100% {
+  to {
     opacity: 1;
-    transform: none;
   }
 }
 
@@ -1414,22 +2878,29 @@ dialog.level-up::backdrop {
     display: inline-block;
     animation: xp-pop 900ms ease-out;
   }
-  .newly-available {
-    animation: available-pulse 1.6s ease-in-out 1;
+  .skill-node[data-new],
+  .boss-node[data-new],
+  .list-row[data-new] {
+    animation: new-border 600ms ease-out 1;
   }
   .level-bar {
-    animation: bar-grow 700ms ease-out 1;
+    animation: bar-grow 600ms ease-out 1;
   }
   dialog.level-up[open] {
     animation: dialog-in 300ms ease-out;
   }
+  .level-ring-fill {
+    animation: ring-fill 600ms ease-out 1 both;
+  }
   .celebration {
-    animation: celebrate-in 700ms ease-out;
+    animation: celebrate-in 600ms ease-out;
+  }
+  .tree-mini[data-animate] .tree-mini-line {
+    stroke-dasharray: 1;
+    animation: line-fill 1000ms ease-out 1 both;
   }
   .skill-node {
-    transition:
-      box-shadow 200ms ease,
-      border-color 150ms ease;
+    transition: border-color 120ms ease-out;
   }
   .react-flow .react-flow__edge {
     transition: opacity 150ms ease;
@@ -1443,9 +2914,13 @@ dialog.level-up::backdrop {
 
 @media (prefers-reduced-motion: reduce) {
   .xp-gain,
-  .newly-available,
+  .skill-node[data-new],
+  .boss-node[data-new],
+  .list-row[data-new],
   .level-bar,
   dialog.level-up,
+  .level-ring-fill,
+  .tree-mini-line,
   .celebration,
   .skill-node,
   .react-flow .react-flow__edge,
@@ -1467,11 +2942,11 @@ dialog.level-up::backdrop {
   gap: 0.375rem;
   width: fit-content;
   min-height: 2rem;
-  color: var(--color-accent);
+  color: var(--muted);
   text-decoration: underline;
 }
 .back-link:hover {
-  color: var(--color-foreground);
+  color: var(--text);
 }
 
 .quest-header {
@@ -1517,7 +2992,256 @@ dialog.level-up::backdrop {
 /* A Skill's page is one centred reading column, so the learning objectives, the
  * Lesson body and Further study share a width with comfortable line lengths. */
 main.quest-page {
-  max-width: calc(64ch + 4rem);
+  max-width: calc(68ch + 4rem);
+}
+
+/* A Skill page: the top bar is page chrome and runs the full width of the content
+ * area, like .tree-bar; everything below it sits in the centred reading column. */
+main.skill-page {
+  max-width: none;
+  padding: 0 0 2rem;
+}
+main.skill-page > :not(.skill-bar) {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: calc(68ch + 4rem);
+  margin-inline: auto;
+  padding-inline: var(--page-pad);
+}
+
+/* Section rules span exactly the reading column (the 68ch inside the page padding), as the
+ * Boss Quest's steps do: these sections are narrowed to it instead of padded inside it. */
+main.skill-page > .quest-section,
+main.skill-page > .not-generated {
+  width: calc(100% - 2 * var(--page-pad));
+  max-width: 68ch;
+  padding-inline: 0;
+}
+.boss-page .skill-title h1 {
+  font-size: 1.25rem;
+  line-height: 1.75rem;
+}
+
+/* The 52 px top bar of a Skill page: back, breadcrumb, state line and Tier · XP.
+ * Same surface, height, inline padding and bottom border as .tree-bar. */
+.skill-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 1rem;
+  box-sizing: border-box;
+  height: 52px;
+  padding-inline: 1rem;
+  border-bottom: 1px solid var(--line);
+  background-color: var(--surface);
+}
+.skill-bar-back {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 2.75rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-weight: 500;
+  text-decoration: none;
+}
+.skill-bar-back:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+.skill-bar-crumbs {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.skill-bar-crumbs ol {
+  display: flex;
+  align-items: center;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.875rem;
+  white-space: nowrap;
+}
+.skill-bar-crumbs li {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* The Adventure name gives way first; the Skill name holds its width longer. */
+.skill-bar-adventure {
+  flex: 0 100 auto;
+  min-width: 0;
+  color: var(--muted);
+}
+.skill-bar-adventure::after {
+  content: "/";
+  margin-inline: 0.5rem;
+  color: var(--faint);
+}
+.skill-bar-skill {
+  flex: 0 1 auto;
+  min-width: 0;
+  font-weight: 600;
+}
+.skill-bar-meta {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.75rem;
+  font-size: 0.8125rem;
+}
+.mono-meta {
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  white-space: nowrap;
+}
+.state-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  white-space: nowrap;
+  font-weight: 500;
+}
+.state-line-available {
+  color: var(--accent);
+}
+.state-line-completed svg {
+  color: var(--done);
+}
+.state-line-locked {
+  color: var(--faint);
+}
+@media (max-width: 760px) {
+  /* One line: the state word with its icon; the Adventure name truncates first, then
+   * the Skill name, and "Skill Tree" is the arrow alone. */
+  .skill-bar {
+    gap: 0.5rem;
+    padding-inline: 0.25rem 0.75rem;
+  }
+  /* Hidden from the eye only: the link's name stays "Back to Skill Tree". */
+  .skill-bar-back > span:not(.sr-only) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .skill-bar-back {
+    justify-content: center;
+    min-width: 2.75rem;
+  }
+  .skill-bar-meta {
+    gap: 0.5rem;
+  }
+  /* The state word stays with its icon; Tier · XP is in the facts line below. */
+  .skill-bar-meta .mono-meta {
+    display: none;
+  }
+  .skill-bar-adventure::after {
+    margin-inline: 0.25rem;
+  }
+}
+@media (max-width: 420px) {
+  .skill-bar-adventure {
+    flex-basis: 0;
+  }
+}
+/* On a phone every action on a Skill page is at least 44 px tall. */
+@media (max-width: 760px) {
+  main.quest-page .btn,
+  main.quest-page .btn-small,
+  main.quest-page .quest-jump,
+  main.quest-page .prereq-line a {
+    min-height: 2.75rem;
+  }
+  main.quest-page .quest-jump,
+  main.quest-page .prereq-line a {
+    display: inline-flex;
+    align-items: center;
+  }
+}
+
+/* The title block: Lesson title 28/34, a quiet description and facts line. */
+.skill-title {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.skill-title h1 {
+  font-size: 1.75rem;
+  line-height: 2.125rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.skill-title p {
+  margin: 0;
+  max-width: 68ch;
+}
+.skill-title .skill-facts {
+  color: var(--muted);
+  font-size: 0.875rem;
+  line-height: 1.375rem;
+}
+/* "Go to the Quest" and "Edit Skill" together on one row, left-aligned with the column. */
+.skill-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  align-self: stretch;
+}
+.skill-actions .quest-jump {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2rem;
+  text-decoration: underline;
+}
+.prereq-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.75rem;
+  font-size: 0.875rem;
+}
+.prereq-line h2 {
+  font-size: 0.8125rem;
+  font-weight: 500;
+  line-height: 1.25rem;
+  color: var(--muted);
+}
+.prereq-line ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.prereq-line a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 1.5rem;
+  text-decoration: underline;
+}
+.not-generated {
+  padding-top: 1rem;
+  border-top: 2px solid var(--line-strong);
+}
+.not-generated h2 {
+  font-size: 1rem;
+  line-height: 1.375rem;
+}
+.quest-section + .quest-section,
+.quest-section:has(#quest-heading) {
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--line);
+}
+.quest-section h2 {
+  font-size: 1rem;
+  line-height: 1.375rem;
 }
 
 .quest-section {
@@ -1539,21 +3263,18 @@ main.quest-page {
   position: absolute;
 }
 
-/* Learning objectives: a highlighted card with a thick accent edge. */
+/* Learning objectives: a quiet block with a thin neutral edge. */
 .objectives-card {
-  background-color: var(--color-surface-raised);
-  border: 1px solid var(--color-accent);
-  border-left-width: 6px;
-  border-radius: 0.75rem;
-  padding: 1rem 1.25rem;
-  box-shadow: 0 0 12px #9fb0ff33;
+  max-width: 68ch;
+  padding-left: 1rem;
+  border-left: 2px solid var(--line-strong);
 }
 .objectives-card h3,
 .further-study h3 {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
   margin-bottom: 0.5rem;
+  font-size: 0.9375rem;
+  line-height: 1.375rem;
+  font-weight: 600;
 }
 .objectives-card ul,
 .further-study ul {
@@ -1573,10 +3294,9 @@ main.quest-page {
 .further-study h4 {
   margin-bottom: 0.25rem;
   color: var(--color-muted);
-  font-size: 0.875rem;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+  font-weight: 500;
 }
 
 /* Lesson Markdown. Headings are shifted down (the Lesson sits under an h2). */
@@ -1585,7 +3305,9 @@ main.quest-page {
   flex-direction: column;
   gap: 1rem;
   min-width: 0;
-  line-height: 1.75;
+  max-width: 68ch;
+  font-size: 17px;
+  line-height: 28px;
 }
 .lesson-prose h3 {
   margin-top: 1rem;
@@ -1602,13 +3324,13 @@ main.quest-page {
 .lesson-prose h5 {
   margin-top: 0.5rem;
   font-size: 1.0625rem;
-  font-weight: 700;
+  font-weight: 600;
 }
 .lesson-prose h6 {
   margin-top: 0.5rem;
   color: var(--color-muted);
   font-size: 1rem;
-  font-weight: 700;
+  font-weight: 600;
 }
 .lesson-prose p {
   margin: 0;
@@ -1635,10 +3357,10 @@ main.quest-page {
   margin-top: 0.375rem;
 }
 .lesson-prose li::marker {
-  color: var(--color-accent);
+  color: var(--muted);
 }
 .lesson-prose strong {
-  font-weight: 700;
+  font-weight: 600;
 }
 .lesson-prose a {
   text-decoration: underline;
@@ -1655,7 +3377,7 @@ main.quest-page {
 }
 .lesson-prose code {
   padding: 0.1em 0.4em;
-  border: 1px solid var(--color-line);
+  border: 0;
   border-radius: 0.25rem;
   background-color: var(--color-surface-raised);
   font-family: var(--font-mono);
@@ -1667,7 +3389,7 @@ main.quest-page {
   padding: 1rem;
   overflow-x: auto;
   border: 1px solid var(--color-line);
-  border-radius: 0.5rem;
+  border-radius: 6px;
   background-color: var(--color-surface-raised);
   font-family: var(--font-mono);
   font-size: 0.9rem;
@@ -1695,16 +3417,21 @@ main.quest-page {
 }
 .question-card {
   counter-increment: question;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+.question-card:first-child {
+  padding-top: 0;
+  border-top: 0;
 }
 .question-card::before {
   content: "Question " counter(question);
   display: block;
   margin-bottom: 0.5rem;
   color: var(--color-muted);
-  font-size: 0.875rem;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+  font-weight: 500;
 }
 .question-card fieldset {
   min-width: 0;
@@ -1728,38 +3455,57 @@ main.quest-page {
   display: flex;
   align-items: flex-start;
   gap: 0.75rem;
-  min-height: 3rem;
-  padding: 0.75rem 1rem;
-  border: 2px solid var(--color-line);
-  border-radius: 0.5rem;
-  background-color: var(--color-surface-raised);
+  align-items: center;
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.625rem 1rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background-color: var(--surface);
   cursor: pointer;
 }
 .option:hover {
-  border-color: var(--color-foreground);
+  border-color: var(--text);
 }
+/* A designed radio: an 18 px ring (1.5 px, 3:1 against the surface) and a dot when chosen. */
 .option input[type="radio"] {
+  appearance: none;
   flex: none;
-  width: 1.25rem;
-  height: 1.25rem;
-  margin-top: 0.2rem;
-  accent-color: var(--color-accent);
+  display: grid;
+  place-content: center;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  border: 1.5px solid var(--line-strong);
+  border-radius: 50%;
+  background-color: var(--surface);
+}
+.option input[type="radio"]::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background-color: var(--text);
+  transform: scale(0);
+}
+.option input[type="radio"]:checked::before {
+  transform: scale(1);
 }
 /* Selected: accent edge, tinted fill and a thick left bar, so it is not colour alone. */
 .option:has(input:checked) {
-  border-color: var(--color-accent);
-  background-color: #9fb0ff26;
-  box-shadow: inset 6px 0 0 var(--color-accent);
+  border-color: var(--text);
+  background-color: var(--raised);
+  box-shadow: inset 6px 0 0 var(--text);
 }
 .option:has(input:focus-visible) {
-  outline: 2px solid var(--color-gold);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 
 .notice-error {
   padding: 0.75rem 1rem;
   border: 2px solid var(--color-danger);
-  border-radius: 0.5rem;
+  border-radius: 6px;
   background-color: var(--color-surface);
   color: var(--color-danger);
 }
@@ -1769,13 +3515,11 @@ main.quest-page {
   margin: 0;
   padding: 0;
   list-style: none;
-  border: 1px solid var(--color-line);
-  border-radius: 0.5rem;
-  background-color: var(--color-surface);
-  font-size: 0.9375rem;
+  border-block: 1px solid var(--color-line);
+  font-size: 0.875rem;
 }
 .history-list li {
-  padding: 0.5rem 1rem;
+  padding: 0.5rem 0;
 }
 .history-list li + li {
   border-top: 1px solid var(--color-line);
@@ -1785,7 +3529,7 @@ main.quest-page {
 .app-footer .page-width {
   padding: 0.75rem 2rem;
   font-size: 0.875rem;
-  text-align: right;
+  text-align: left;
 }
 .app-footer a {
   display: inline-block;
@@ -1799,65 +3543,489 @@ main.quest-page {
   }
 }
 
+.landing {
+  display: flex;
+  flex-direction: column;
+  gap: 3rem;
+}
 .landing-hero {
-  display: grid;
-  gap: 1.5rem;
-  align-items: center;
-}
-.landing-hero > * {
-  min-width: 0;
-}
-@media (min-width: 64rem) {
-  .landing-hero {
-    grid-template-columns: 2fr 3fr;
-  }
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1rem;
+  max-width: 48rem;
 }
 h1.landing-title {
+  margin: 0;
   font-size: 2.5rem;
+  line-height: 2.875rem;
+  text-wrap: balance;
 }
-.landing-graph {
+@media (max-width: 40rem) {
+  h1.landing-title {
+    font-size: 1.875rem;
+    line-height: 2.25rem;
+  }
+}
+.landing-lede {
+  max-width: 40rem;
+  margin: 0;
+  font-size: 1.125rem;
+}
+/* The live tree is a plain section under its heading: no outer panel. */
+.landing-example {
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
+  margin-top: -1.5rem;
 }
-/* A window onto the tree, not the whole screen (but full screen still fills it). */
-.landing-graph .skill-graph-wrap:not(.skill-graph-fullscreen) .skill-graph {
-  height: 30rem;
+.landing-example-head {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.25rem;
 }
-/* The loading placeholder and the graph take the same height, so nothing shifts. */
-.landing-graph-slot {
-  height: 30rem;
+.landing-example-head p {
+  margin: 0;
 }
-.landing-graph-slot > [role="status"] {
+/* A fixed-height window onto the tree: the loading placeholder and the map share it. */
+.landing-band {
+  flex: none;
+  /* The canvas plus the map toolbar: tall enough that the whole tree opens at about 0.88 zoom. */
+  height: 48rem;
+  overflow: hidden;
+}
+.landing-band .landing-map > .skill-graph-wrap > [role="status"],
+.landing-band .landing-map > [role="status"] {
   display: grid;
   height: 100%;
   place-items: center;
 }
-.landing-graph .skill-graph-wrap:not(.skill-graph-fullscreen) {
-  margin: 0;
-}
 /* A one-finger swipe over the preview scrolls the page. */
-.landing-graph .skill-graph-wrap:not(.skill-graph-fullscreen) .react-flow__pane {
+.landing-band .react-flow__pane {
   touch-action: pan-y pinch-zoom;
 }
-.landing-shot-frame {
-  position: relative;
-  aspect-ratio: 4 / 3;
-  overflow: hidden;
-  border: 1px solid var(--color-line);
-  border-radius: 0.75rem;
+.landing-band .landing-list {
+  display: none;
 }
-.landing-shot {
-  position: absolute;
-  max-width: none;
-  height: auto;
+@media (max-width: 760px) {
+  .landing-band {
+    height: auto;
+    overflow: visible;
+    border: 0;
+  }
+  .landing-band .landing-map {
+    display: none;
+  }
+  .landing-band .landing-list {
+    display: flex;
+    padding: 0;
+    overflow: visible;
+  }
+}
+.landing-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+.landing-section > p,
+.landing-measure > p {
+  margin: 0;
+}
+.landing-measure {
+  max-width: 68ch;
+}
+/* The two closing sections side by side, each at most 68ch. */
+.landing-closing {
+  display: grid;
+  gap: 3rem;
+}
+@media (min-width: 48rem) {
+  .landing-closing {
+    grid-template-columns: repeat(2, minmax(0, 68ch));
+    gap: 3rem;
+  }
+}
+.landing-steps {
+  display: grid;
+  gap: 1.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+@media (min-width: 48rem) {
+  .landing-steps {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+.landing-steps h3 {
+  margin: 0 0 0.25rem;
+}
+.landing-steps p {
+  margin: 0;
+}
+/* An annotated figure: each part is followed (phone) or joined (wide) by its own labels. */
+.landing-read {
+  display: grid;
+  gap: 0.75rem;
+  align-items: start;
+}
+.landing-read > .landing-read-node,
+.landing-read > .landing-read-labels:nth-child(2) {
+  align-self: center;
+}
+.landing-read > * {
+  min-width: 0;
+}
+@media (min-width: 48rem) {
+  .landing-read {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1.5rem 3rem;
+  }
+}
+.landing-read-node {
+  position: relative;
+  width: 100%;
+}
+.landing-read-node .react-flow,
+.landing-read-node .react-flow__renderer,
+.landing-read-node .react-flow__pane {
+  background: transparent;
+  --xy-background-color: transparent;
+}
+/* A still copy of the inspector, in the page's flow. */
+.landing-read .inspector {
+  flex: none;
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  animation: none;
+}
+.landing-read-labels {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  max-width: 68ch;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.landing-read-labels li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+.landing-read-labels svg {
+  flex: none;
+  margin-top: 0.25rem;
 }
 
+/* The demo's notice: one quiet line in the workspace; ember marks only the action. */
 .demo-notice {
   display: flex;
+  flex: none;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
+  gap: 0.25rem 0.75rem;
+  padding: 0.375rem 1rem;
+  border-bottom: 1px solid var(--line);
+  background-color: var(--surface);
+  font-size: 0.875rem;
+}
+.demo-notice p {
+  margin: 0;
+}
+.demo-notice .btn {
+  /* Stays on the right edge when it wraps under the text on a phone. */
+  margin-left: auto;
+  min-height: 2rem;
+  padding-block: 0.125rem;
+}
+/* On a Skill page the notice spans the page like the bar above it, with the bar's own inline
+ * padding, and sits directly under it: the page's 1.5rem flex gap is taken back. */
+main.skill-page > .demo-notice {
+  max-width: none;
+  margin-inline: 0;
+  padding-inline: 1rem;
+}
+main.skill-page > .skill-bar + .demo-notice {
+  margin-top: -1.5rem;
+}
+/* On the example's workspace pages the public header lines up with the bars under it. */
+.shell:has(.tree-workspace, .skill-bar) .public-header .page-width,
+.shell:has(.tree-workspace, .skill-bar) .app-footer .page-width {
+  max-width: none;
+  margin-inline: 0;
+  padding-inline: 1rem;
+}
+
+/* ---------- Sign-in, account, privacy, error pages, messages and skeletons (ticket 10) ---------- */
+.t-page {
+  font-size: 1.25rem;
+  line-height: 1.75rem;
+  font-weight: 600;
+}
+.t-section {
+  font-size: 1rem;
+  line-height: 1.375rem;
+  font-weight: 600;
+}
+
+/* One inline message style: an icon, a title, one sentence and maybe an action. Tone is never
+ * colour alone: the icon differs and the title says what kind it is. */
+.message {
+  display: flex;
+  align-items: flex-start;
   gap: 0.75rem;
-  border-color: var(--color-accent);
+  padding-block: 0.25rem;
+  padding-inline-start: 0.75rem;
+  border-inline-start: 2px solid var(--line-strong);
+  color: var(--muted);
+}
+.message-icon {
+  flex: none;
+  margin-top: 0.125rem;
+}
+.message-body {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.25rem;
+}
+.message-title {
+  margin: 0;
+  color: var(--text);
+  font-weight: 600;
+}
+.message-text {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.message-warning {
+  border-inline-start-color: var(--accent);
+  color: var(--accent);
+}
+.message-warning .message-title {
+  color: var(--accent);
+}
+.message-error {
+  border-inline-start-color: var(--danger);
+  color: var(--danger);
+}
+.message-error .message-title {
+  color: var(--danger);
+}
+
+/* Static loading shapes: --line, no shimmer. The one bar class, `.sk`, is defined with the
+ * shell skeleton above. */
+
+/* Sign-in: a narrow centred column. */
+.auth-main {
+  display: flex;
+  flex: 1;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 4rem 1rem;
+}
+.auth-column {
+  display: flex;
+  width: 100%;
+  max-width: 22rem;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+.auth-head {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+.auth-head .brand-mark {
+  color: var(--text);
+}
+.auth-head p {
+  margin: 0;
+  color: var(--muted);
+}
+.auth-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+.auth-actions .btn {
+  width: 100%;
+  min-height: 2.5rem;
+}
+.auth-links {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin: 0;
+  color: var(--muted);
+}
+.auth-links a {
+  display: inline-block;
+  min-height: 1.5rem;
+}
+.auth-test {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.75rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--line);
+}
+
+/* Account and privacy: sections separated by space and a rule. */
+main.page-narrow {
+  max-width: 44rem;
+}
+.page-section {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.75rem;
+  width: 100%;
+}
+.page-section + .page-section {
+  padding-top: 2rem;
+  border-top: 1px solid var(--line);
+}
+.page-section p {
+  margin: 0;
+}
+.stored-list {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.25rem 1.5rem;
+  margin: 0;
+}
+.stored-list dd {
+  margin: 0;
+}
+.danger-note {
+  max-width: 60ch;
+  color: var(--muted);
+}
+
+/* Privacy notice: a 68ch reading column beside a contents list. */
+.doc-layout {
+  display: grid;
+  grid-template-columns: 12rem minmax(0, 68ch);
+  gap: 3rem;
+  align-items: start;
+}
+.doc-contents {
+  position: sticky;
+  top: 1.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.doc-contents ol {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.doc-contents a {
+  display: inline-block;
+  min-height: 1.5rem;
+  color: var(--muted);
+}
+.doc {
+  display: flex;
+  flex-direction: column;
+  gap: 2rem;
+  font-size: 1rem;
+  line-height: 1.6;
+}
+.doc section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+.doc h2 {
+  scroll-margin-top: 1.5rem;
+}
+.doc p {
+  margin: 0;
+}
+.doc-updated {
+  margin: 0;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+}
+@media (max-width: 52rem) {
+  .doc-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.5rem;
+  }
+  .doc-contents {
+    position: static;
+  }
+}
+
+/* Error, global-error and not-found pages. */
+.state-page {
+  display: flex;
+  flex: 1;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 4rem 1rem;
+}
+.state-column {
+  display: flex;
+  width: 100%;
+  max-width: 28rem;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+.state-column h1,
+.state-column p {
+  margin: 0;
+}
+.state-column p {
+  color: var(--muted);
+}
+.state-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  padding-top: 0.5rem;
+}
+.state-actions .sk {
+  width: 8rem;
+  height: 2.25rem;
+}
+
+/* Skeleton regions that match the final layouts. */
+.sk-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  width: 100%;
+}
+.sk-canvas {
+  position: relative;
+  flex: 1;
+  min-height: 24rem;
+  overflow: hidden;
+}
+.sk-node {
+  position: absolute;
+  width: 280px;
+  max-width: 60%;
+  height: 74px;
+}
+.sk-reading {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  max-width: 68ch;
 }

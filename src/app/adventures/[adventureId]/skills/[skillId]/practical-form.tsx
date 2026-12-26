@@ -7,7 +7,8 @@ import {
 } from "@/app/actions";
 import { ConfirmDialog } from "@/app/confirm-dialog";
 import { clearDraft, loadDraft, saveDraft } from "@/app/drafts";
-import { ProgressionDetails } from "@/app/progression-summary";
+import { Message } from "@/app/message";
+import { ProgressionDetails, type AdventureProgress } from "@/app/progression-summary";
 import { ResultHeading, SummaryActions, type NextTarget } from "@/app/quest-summary";
 import { CompletionKindLabel } from "@/app/skill-state";
 import type { Progression } from "@/server/use-cases/knowledge-quest";
@@ -32,7 +33,10 @@ export function PracticalForm({
   next = null,
   completed = false,
   completionSummary,
+  adventureProgress,
 }: {
+  /** The Adventure's done/total Skills once this Skill counts as Completed. */
+  adventureProgress?: AdventureProgress;
   skillId: string;
   adventureId: string;
   questVersionId: string;
@@ -45,7 +49,7 @@ export function PracticalForm({
 }) {
   const reflectionRef = useRef<HTMLTextAreaElement>(null);
   const [confirming, setConfirming] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ title: string; text: string } | null>(null);
   /** Set by a Practical Quest Completion made on this visit. */
   const [done, setDone] = useState<Done | null>(null);
   const [pending, startTransition] = useTransition();
@@ -79,9 +83,12 @@ export function PracticalForm({
           }
           return;
         }
-        setError(res.error.message);
+        setError({ title: "Not marked as done", text: res.error.message });
       } catch {
-        setError("The Completion could not be saved. Your reflection is kept; try again.");
+        setError({
+          title: "The Completion could not be saved",
+          text: "Your reflection is kept, so try again.",
+        });
       }
       // Nothing was recorded, so the reflection stays as a draft.
       setConfirming(false);
@@ -90,12 +97,19 @@ export function PracticalForm({
   }
 
   if (done) {
-    return <PracticalDone done={done} adventureId={adventureId} next={next} />;
+    return (
+      <PracticalDone
+        done={done}
+        adventureId={adventureId}
+        next={next}
+        adventureProgress={adventureProgress}
+      />
+    );
   }
   if (completed) return completionSummary;
 
   return (
-    <div className="card flex flex-col gap-3">
+    <div className="flex flex-col gap-3">
       <label className="flex flex-col gap-1">
         <span className="font-semibold">Reflection (optional)</span>
         <textarea
@@ -109,9 +123,9 @@ export function PracticalForm({
         />
       </label>
       {error && (
-        <p role="alert" className="notice-error">
-          {error}
-        </p>
+        <Message tone="error" title={error.title}>
+          {error.text}
+        </Message>
       )}
       <div>
         <button
@@ -125,7 +139,9 @@ export function PracticalForm({
       {confirming && (
         <ConfirmDialog
           headingId="confirm-heading"
-          heading={capstone ? "Mark the capstone as done?" : "Mark this Practical Quest as done?"}
+          heading={
+            capstone ? "Mark the Practical part as done?" : "Mark this Practical Quest as done?"
+          }
           onClose={() => setConfirming(false)}
           actions={
             <>
@@ -168,10 +184,12 @@ function PracticalDone({
   done: { progression, reflection },
   adventureId,
   next,
+  adventureProgress,
 }: {
   done: Done;
   adventureId: string;
   next: NextTarget | null;
+  adventureProgress?: AdventureProgress;
 }) {
   const section = useRef<HTMLElement>(null);
   /** Focus moves to the result once, not again when a preserved page is shown again. */
@@ -189,25 +207,25 @@ function PracticalDone({
       ref={section}
       aria-labelledby="feedback-heading"
       data-testid="completion-record"
-      className="card result result-passed flex flex-col gap-3"
+      className="result result-passed flex flex-col gap-3"
     >
       <ResultHeading id="feedback-heading">Quest completed</ResultHeading>
       <p>
         <CompletionKindLabel kind="self_reported" />
       </p>
-      <ProgressionDetails adventureId={adventureId} progression={progression} />
+      <ProgressionDetails
+        adventureId={adventureId}
+        progression={progression}
+        adventureProgress={adventureProgress}
+        next={next}
+      />
       {reflection && (
         <>
           <h4 className="font-semibold">Your reflection</h4>
           <p className="whitespace-pre-wrap">{reflection}</p>
         </>
       )}
-      <SummaryActions
-        adventureId={adventureId}
-        next={next}
-        describedBy="feedback-next"
-        newlyAvailable={progression.newlyAvailableSkills}
-      />
+      <SummaryActions adventureId={adventureId} next={next} />
     </section>
   );
 }

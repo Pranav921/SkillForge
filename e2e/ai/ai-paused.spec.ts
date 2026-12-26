@@ -1,5 +1,7 @@
 import { createClient } from "../db";
+import { plainText } from "../quiz-text";
 import { expect, test } from "@playwright/test";
+import { openSkill } from "../open-skill";
 import { startStarterTree } from "../start-starter-tree";
 import { pythonBasics } from "@/domain/content/python-starter-tree";
 
@@ -57,15 +59,15 @@ test("with AI paused in the database, the Goal form explains it and Starter Tree
   await page.goto("/");
   const treeUrl = await startStarterTree(page, "Python Basics");
   adventureId = new URL(treeUrl).pathname.split("/").pop();
-  await page.getByRole("link", { name: FIRST_SKILL.name, exact: true }).click();
+  await openSkill(page, FIRST_SKILL.name, { exact: true });
   await page.waitForURL(/\/skills\//);
   for (const q of QUESTIONS) {
     await page
-      .getByRole("group", { name: q.text, exact: true })
-      .getByRole("radio", { name: q.options.find((o) => o.correct)!.text, exact: true })
+      .getByRole("group", { name: plainText(q.text), exact: true })
+      .getByRole("radio", { name: plainText(q.options.find((o) => o.correct)!.text), exact: true })
       .check();
   }
-  await page.getByRole("button", { name: "Submit Attempt" }).click();
+  await page.getByRole("button", { name: "Submit answers" }).click();
   await expect(page.getByRole("heading", { name: "Quest passed" })).toBeVisible();
 
   // The Completion was saved: a reload still shows the Skill as Completed.

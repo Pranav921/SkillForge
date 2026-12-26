@@ -12,17 +12,30 @@
 4. Your progress stays with your account. You can delete the account and everything stored with it from the Account page.
 
 <p align="center">
-  <img src="docs/screenshots/first-visit.png" alt="First visit: a welcome that explains the app, with small explanations for its terms, and the Starter Trees" width="49%">
-  <img src="docs/screenshots/skill-tree-graph.png" alt="A new Skill Tree in Graph view: the first Skill Available and the rest Locked, the recommended next step, and a legend whose terms open plain explanations" width="49%">
-  <img src="docs/screenshots/ai-lesson.png" alt="A Lesson written by Claude for a Goal-built music theory Adventure, with the note that AI-written content can contain mistakes" width="49%">
-  <img src="docs/screenshots/quiz-result.png" alt="A failed Knowledge Quest: the score against the pass mark and an explanation for each wrong answer" width="49%">
-  <img src="docs/screenshots/practical-steps.png" alt="A completed Practical Quest: numbered task steps with code, the Self-reported Completion, XP gained and Level progress" width="49%">
-  <img src="docs/screenshots/boss-victory.png" alt="The Boss Quest victory with bonus XP and the new Level" width="49%">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/landing-dark.png">
+    <img src="docs/screenshots/landing-light.png" alt="The landing page: a headline, the Sign in to start and Explore the demo actions, and the read-only Python Basics Skill Tree as a map" width="49%">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/first-visit-dark.png">
+    <img src="docs/screenshots/first-visit-light.png" alt="A new Learner's Home: the three steps of how it works, the Build an Adventure from a Goal form and the top of the Starter Trees" width="49%">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/skill-inspector-dark.png">
+    <img src="docs/screenshots/skill-inspector-light.png" alt="A new Python Basics Skill Tree on the Map, with Running Python selected: the first Skill is the Recommended next and the rest are Locked, the Boss Quest is at the end, and the inspector beside the Map shows what the Skill needs, what it unlocks and the Start Lesson action" width="49%">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/lesson-dark.png">
+    <img src="docs/screenshots/lesson-light.png" alt="The Running Python Lesson from the hand-written Python Basics Starter Tree, in a reading column" width="49%">
+  </picture>
 </p>
+
+<sub>Screenshots show the hand-written Python Basics Starter Tree, taken with `node scripts/capture-screenshots.mjs` against a local server (no AI is called).</sub>
 
 ## Features
 
-- **Skill Trees with real prerequisites.** A Skill unlocks when its Prerequisites are Completed. A List view and an interactive Graph view (zoom, full screen, connection highlighting) show the tree. One recommended next step, the same on every screen, with the reason: the earliest Available Skill, so foundations come first.
+- **Skill Trees with real prerequisites.** A Skill unlocks when its Prerequisites are Completed. A Map and a List show the tree (pan, zoom, selection and an inspector). One recommended next step, the same on every screen, with the reason: the earliest Available Skill, so foundations come first.
+- **One designed interface, in light and dark.** A documented design system ([Forge](docs/design-system.md)): IBM Plex type, one accent colour that marks the next step, and light and dark themes that follow the system or a manual switch. The Skill Tree fills the workspace on wide screens; phones open on the List, with the Map one tap away. Accessibility scans (axe) run on every captured screen in both themes.
 - **Lessons and Quests.** Knowledge Quests are server-graded quizzes, passed at 4 of 5; a failed Attempt explains each wrong answer without revealing the right one, and the result is announced to screen readers. Practical Quests are real tasks in numbered steps, marked done with an optional reflection. A two-part Boss Quest ends each Adventure.
 - **XP and Levels** computed from Completions, so XP can't be earned twice, even from two tabs.
 - **Three built-in Starter Trees** (Python, Chess, Guitar; 10 Skills each) that need no AI.
@@ -58,7 +71,7 @@ flowchart TD
 - **The database enforces integrity:** one Completion per Skill (unique constraint), cascading deletes, one current Quest version.
 - **The AI is untrusted:** the provider comes from server configuration only, Learner text is delimited in prompts, and every response is validated.
 
-More: [architecture and request flows](docs/ARCHITECTURE.md), the [security model](docs/SECURITY.md), the [deployment steps](docs/DEPLOYMENT.md) and the [live verification plan](docs/LIVE_VERIFICATION_PLAN.md), the architecture decisions in [docs/adr/](docs/adr/), the domain terms in [GLOSSARY.md](GLOSSARY.md), and how real AI output is evaluated in [docs/AI_TEST_PLAN.md](docs/AI_TEST_PLAN.md) and [docs/evaluation-reports/](docs/evaluation-reports/).
+More: [architecture and request flows](docs/ARCHITECTURE.md), the [security model](docs/SECURITY.md), the [design system](docs/design-system.md), the [deployment steps](docs/DEPLOYMENT.md) and the [live verification plan](docs/LIVE_VERIFICATION_PLAN.md), the architecture decisions in [docs/adr/](docs/adr/), the domain terms in [GLOSSARY.md](GLOSSARY.md), and how real AI output is evaluated in [docs/AI_TEST_PLAN.md](docs/AI_TEST_PLAN.md) and [docs/evaluation-reports/](docs/evaluation-reports/).
 
 ## Quick start (Windows PowerShell)
 
@@ -267,7 +280,7 @@ npm run lint
 npm run build
 npm run scan:secrets              # builds with sentinel secrets and checks the browser bundle
 npx playwright install chromium   # once per machine, before the first browser test run
-npm run test:e2e                  # Playwright browser tests, about 40–45 minutes
+npm run test:e2e                  # Playwright browser tests, about 35–45 minutes
 ```
 
 GitHub Actions (`.github/workflows/ci.yml`) runs the same checks on pull requests and on pushes to `main` and `public-release`, with no secret and no paid key.
@@ -304,4 +317,4 @@ GitHub Actions (`.github/workflows/ci.yml`) runs the same checks on pull request
 
 ## How it was built
 
-I designed SkillForge: the product, the specifications, the domain glossary, the architecture rules and every acceptance criterion. The code was implemented through an AI-assisted, ticket-driven workflow ("efficient-dev"): coding agents built each approved ticket, then deterministic checks (types, lint, unit and browser tests, build, a secret scan) and an independent read-only reviewer decided whether it was ready; milestones added a screenshot-based UI review. Not every run passed first time: of 159 recorded workflow runs between 2026-11-24 and 2026-12-01, 98 ended ready, 49 needed attention, 11 were blocked and 1 awaited a milestone verification, and the problems they raised were diagnosed and fixed in later runs. The internal tickets, run records and agent instructions are kept out of this public repository.
+I designed SkillForge: the product, the specifications, the domain glossary, the architecture rules and every acceptance criterion. The code was implemented through an AI-assisted, ticket-driven workflow ("efficient-dev"): coding agents built each approved ticket, then deterministic checks (types, lint, unit and browser tests, build, a secret scan) and an independent read-only reviewer decided whether it was ready; milestones added a screenshot-based UI review. Not every run passed first time. The first version took 167 recorded workflow runs (2026-11-24 to 2026-12-01: 101 ended ready, 52 needed attention, 13 were blocked and 1 awaited a milestone verification). The move to PostgreSQL and Supabase took 29 (2026-12-06 to 2026-12-07), and the interface redesign took 95 to reach its release candidate (2026-12-19 to 2026-12-25: 33 ready, 55 needed attention, 2 blocked and 5 awaited a milestone verification). The problems they raised were diagnosed and fixed in later runs. The internal tickets, run records and agent instructions are kept out of this public repository.

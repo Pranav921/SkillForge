@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense, type ReactNode } from "react";
-import { Trophy } from "lucide-react";
 import { connection } from "next/server";
+import { BOSS_ID } from "@/domain/graph-layout";
 import { CONQUERED_XP, levelForXp } from "@/domain/progression";
 import { pageTitle } from "@/lib/app-info";
 import { getAiRuntime } from "@/server/ai/instance";
@@ -15,15 +15,17 @@ import {
   openBossQuest,
   startBossAttempt,
 } from "@/server/use-cases/boss-quest";
-import { SkillStateLabel } from "../../../skill-state";
+import { SkillStateLine } from "../../../skill-state";
 import { BossVictory } from "../../../boss-victory";
 import { NewResultFocus } from "../../../new-result-focus";
 import { BossPartRemaining, CompletionSummary } from "../../../quest-summary";
 import { LocalTime } from "../../../local-time";
 import { TermTip } from "../../../term-tip";
 import { NotGenerated } from "../../../not-generated";
-import { BackLink, QuestHeader } from "../../../quest-header";
+import { SkillTitle, SkillTopBar } from "../../../quest-header";
 import { AiContentNotice } from "../../../ai-content-notice";
+import { Message } from "../../../message";
+import { ReadingSkeleton } from "../../../skeletons";
 import { PracticalForm } from "../skills/[skillId]/practical-form";
 import { TaskText } from "../skills/[skillId]/lesson-view";
 import { QuizForm } from "../skills/[skillId]/quiz-form";
@@ -49,19 +51,53 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default function BossQuestPage({ params }: Props) {
   return (
-    <main className="quest-page flex flex-1 flex-col gap-6 p-8">
+    <main className="quest-page skill-page boss-page flex flex-1 flex-col gap-6 p-8">
       <Suspense
         fallback={
-          <p role="status" className="text-muted">
-            Loading this Boss Quest… The first time the Boss Quest of an Adventure built from a
-            Goal is opened, its questions and capstone task are written for you, which can take
-            up to a minute.
-          </p>
+          <>
+            <Message tone="info" live="status" title="Loading this Boss Quest…">
+              The first time the Boss Quest of an Adventure built from a Goal is opened, its
+              questions and Practical task are written for you, which can take up to a minute.
+            </Message>
+            <ReadingSkeleton />
+          </>
         }
       >
         <BossQuest params={params} />
       </Suspense>
     </main>
+  );
+}
+
+/** One of the two numbered parts: its number, name, state and its own action. */
+function Step({
+  number,
+  headingId,
+  title,
+  state,
+  stateLabel,
+  children,
+}: {
+  number: number;
+  headingId: string;
+  title: string;
+  state: "locked" | "available" | "completed";
+  stateLabel: string;
+  children: ReactNode;
+}) {
+  return (
+    <li className="boss-step" data-state={state} data-testid={`boss-step-${number}`}>
+      <span className="boss-step-number mono-meta" aria-hidden="true">
+        {number}
+      </span>
+      <div className="boss-step-main">
+        <div className="boss-step-head">
+          <h2 id={headingId}>{title}</h2>
+          <SkillStateLine state={state} label={stateLabel} />
+        </div>
+        {children}
+      </div>
+    </li>
   );
 }
 
@@ -75,39 +111,71 @@ async function BossQuest({ params }: { params: Props["params"] }) {
   const opened = await openBossQuest(ctx, { adventureId }, { runtime });
   if (!opened.ok) notFound();
   const boss = opened.value;
-  const back = <BackLink href={`/adventures/${adventureId}`} />;
+  const tree = await getAdventure(ctx, { adventureId });
+  const adventureName = tree.ok ? tree.value.adventure.name : "Adventure";
+  const conquered = boss.state === "conquered";
+
+  // The top bar and the title block, for every state: the back link reopens the map with
+  // the Boss Quest selected; the framing line names what it proves and, until the
+  // Adventure is Conquered, what finishing it earns (said here once).
   const header = (
     description: string | undefined,
-    badge: ReactNode,
+    state: "locked" | "available" | "completed",
+    stateLabel?: string,
   ) => (
-    <QuestHeader
-      title={`Boss Quest: ${boss.name}`}
-      description={description}
-      badge={badge}
-      facts={[
-        <span key="term" className="inline-flex items-center gap-1 whitespace-nowrap">
-          Boss Quest
-          <TermTip term="Boss Quest" />
-        </span>,
-        `${CONQUERED_XP} bonus XP`,
-      ]}
-    />
-  );
-
-  const bothParts = (
-    <p data-testid="boss-parts">
-      You must do both parts, the knowledge part and the capstone part, to conquer the
-      Adventure and earn the {CONQUERED_XP} bonus XP.
-    </p>
+    <>
+      <SkillTopBar
+        backHref={`/adventures/${adventureId}?skill=${BOSS_ID}`}
+        adventureName={adventureName}
+        skillName={`Boss Quest: ${boss.name}`}
+        state={state}
+        stateLabel={stateLabel}
+        meta={`+${CONQUERED_XP} XP`}
+      />
+      <SkillTitle
+        title={`Boss Quest: ${boss.name}`}
+        description={description}
+        facts={
+          <span className="inline-flex items-center gap-1 whitespace-nowrap">
+            Boss Quest
+            <TermTip term="Boss Quest" />
+          </span>
+        }
+      />
+      <p data-testid="boss-parts" className="boss-framing">
+        The Boss Quest proves you can use this whole Adventure together, not one Skill at a
+        time.
+        {!conquered &&
+          ` Pass the Knowledge part and report the Practical part to conquer the Adventure and earn +${CONQUERED_XP} XP.`}
+      </p>
+    </>
   );
 
   if (boss.state === "locked") {
     return (
       <>
-        {back}
-        {header(undefined, <SkillStateLabel state="locked" />)}
-        {bothParts}
-        <section aria-labelledby="prerequisites-heading" className="card quest-section">
+        {header(undefined, "locked")}
+        <ol className="boss-steps" role="list">
+          <Step
+            number={1}
+            headingId="knowledge-heading"
+            title="Knowledge part"
+            state="locked"
+            stateLabel="Locked"
+          >
+            <p className="boss-step-note">Questions on the whole Adventure.</p>
+          </Step>
+          <Step
+            number={2}
+            headingId="capstone-heading"
+            title="Practical part"
+            state="locked"
+            stateLabel="Locked"
+          >
+            <p className="boss-step-note">A Practical task you report as done.</p>
+          </Step>
+        </ol>
+        <section aria-labelledby="prerequisites-heading" className="quest-section">
           <h2 id="prerequisites-heading">Prerequisites</h2>
           <p>The Boss Quest is Locked.</p>
           <p>Complete these Skills first:</p>
@@ -124,9 +192,7 @@ async function BossQuest({ params }: { params: Props["params"] }) {
   if (boss.state === "not_generated") {
     return (
       <>
-        {back}
-        {header(boss.description, <SkillStateLabel state="available" />)}
-        {bothParts}
+        {header(boss.description, "available")}
         <NotGenerated
           what="Boss Quest"
           message={boss.message}
@@ -146,114 +212,110 @@ async function BossQuest({ params }: { params: Props["params"] }) {
   const results = boss.knowledge.done
     ? await getBossCompletedResults(ctx, { adventureId })
     : null;
-  // The same total the header shows, for the victory summary's Level.
+  // The same total the header shows, for the victory moment's Level.
   const dashboard = await getDashboard(ctx);
   if (!dashboard.ok) throw new Error(dashboard.error.message);
   const { totalXp } = dashboard.value;
   const level = levelForXp(totalXp);
-  const conquered = boss.state === "conquered";
-  const tree = await getAdventure(ctx, { adventureId });
 
   return (
     <>
-      {back}
-      {header(
-        boss.description,
-        boss.state === "conquered" ? (
-          <span className="badge badge-completed">
-            <Trophy aria-hidden="true" size={16} />
-            Conquered
-          </span>
-        ) : (
-          <SkillStateLabel state="available" />
-        ),
-      )}
+      {header(boss.description, conquered ? "completed" : "available", conquered ? "Conquered" : undefined)}
       {tree.ok && tree.value.adventure.source === "generated" && <AiContentNotice />}
-      {!boss.knowledge.done && !boss.capstone.done && bothParts}
       {/* Always rendered, so it sees the Adventure become Conquered on this visit. */}
       <BossVictory
         conquered={conquered}
         bonusXp={CONQUERED_XP}
         level={level}
+        totalXp={totalXp}
         bonusReachedLevel={level > levelForXp(totalXp - CONQUERED_XP)}
+        adventureId={adventureId}
+        adventureName={adventureName}
+        skills={tree.ok ? tree.value.skills.map((s) => ({ id: s.id, prerequisites: s.prerequisites })) : []}
       />
-      <section aria-labelledby="knowledge-heading" className="quest-section">
-        <h2 id="knowledge-heading">Knowledge part</h2>
-        {/* Always rendered: after a pass the page refreshes, and keeping the form
-            mounted keeps the Learner's feedback on screen. */}
-        <QuizForm
-          skillId={`boss-${adventureId}`}
-          boss={{ adventureId, conquered, bonusXp: CONQUERED_XP }}
-          adventureId={adventureId}
-          next={
-            boss.capstone.done
-              ? null
-              : { href: "#capstone-heading", label: "the capstone part" }
-          }
-          completionSummary={
-            boss.knowledge.done ? (
+      <ol className="boss-steps" role="list">
+        <Step
+          number={1}
+          headingId="knowledge-heading"
+          title="Knowledge part"
+          state={boss.knowledge.done ? "completed" : "available"}
+          stateLabel={boss.knowledge.done ? "Passed" : "Available"}
+        >
+          {/* Always rendered: after a pass the page refreshes, and keeping the form
+              mounted keeps the Learner's feedback on screen. */}
+          <QuizForm
+            skillId={`boss-${adventureId}`}
+            boss={{ adventureId, conquered, bonusXp: CONQUERED_XP }}
+            adventureId={adventureId}
+            next={
+              boss.capstone.done
+                ? null
+                : { href: "#capstone-heading", label: "the Practical part" }
+            }
+            completionSummary={
+              boss.knowledge.done ? (
+                <CompletionSummary
+                  testId="knowledge-record"
+                  adventureId={adventureId}
+                  kind="verified"
+                  xp={undefined}
+                  note={!conquered && <BossPartRemaining done="knowledge" />}
+                  next={{ href: "#capstone-heading", label: "the Practical part" }}
+                  actions={!conquered}
+                />
+              ) : null
+            }
+            completed={boss.knowledge.done}
+            completedResults={results && results.ok ? results.value : null}
+            initial={
+              attempt && attempt.ok
+                ? {
+                    questVersionId: attempt.value.questVersionId,
+                    presentation: attempt.value.presentation,
+                  }
+                : null
+            }
+          />
+        </Step>
+        <Step
+          number={2}
+          headingId="capstone-heading"
+          title="Practical part"
+          state={boss.capstone.done ? "completed" : "available"}
+          stateLabel={boss.capstone.done ? "Reported" : "Available"}
+        >
+          <div className="lesson-prose" data-testid="capstone-task">
+            <TaskText task={boss.capstoneTask} />
+          </div>
+          <NewResultFocus done={boss.capstone.done} conquered={conquered}>
+            {boss.capstone.done ? (
               <CompletionSummary
-                testId="knowledge-record"
+                testId="capstone-record"
+                headingId="capstone-result-heading"
                 adventureId={adventureId}
-                kind="verified"
+                kind="self_reported"
+                heading={conquered ? undefined : "Practical part done"}
+                reflection={boss.capstone.reflection}
                 xp={undefined}
-                note={
-                  !conquered && (
-                    <BossPartRemaining done="knowledge" bonusXp={CONQUERED_XP} />
-                  )
+                note={!conquered && <BossPartRemaining done="capstone" />}
+                next={
+                  boss.knowledge.done
+                    ? null
+                    : { href: "#knowledge-heading", label: "the Knowledge part" }
                 }
-                next={{ href: "#capstone-heading", label: "the capstone part" }}
                 actions={!conquered}
               />
-            ) : null
-          }
-          completed={boss.knowledge.done}
-          completedResults={results && results.ok ? results.value : null}
-          initial={
-            attempt && attempt.ok
-              ? {
-                  questVersionId: attempt.value.questVersionId,
-                  presentation: attempt.value.presentation,
-                }
-              : null
-          }
-        />
-      </section>
-      <section aria-labelledby="capstone-heading" className="quest-section">
-        <h2 id="capstone-heading">Capstone part</h2>
-        <div className="card lesson-prose" data-testid="capstone-task">
-          <TaskText task={boss.capstoneTask} />
-        </div>
-        <NewResultFocus done={boss.capstone.done} conquered={conquered}>
-          {boss.capstone.done ? (
-            <CompletionSummary
-              testId="capstone-record"
-              headingId="capstone-result-heading"
-              adventureId={adventureId}
-              kind="self_reported"
-              heading={conquered ? undefined : "Capstone part done"}
-              reflection={boss.capstone.reflection}
-              xp={undefined}
-              note={
-                !conquered && <BossPartRemaining done="capstone" bonusXp={CONQUERED_XP} />
-              }
-              next={
-                boss.knowledge.done
-                  ? null
-                  : { href: "#knowledge-heading", label: "the knowledge part" }
-              }
-              actions={!conquered}
-            />
-          ) : (
-            <PracticalForm
-              skillId={`boss-${adventureId}`}
-              adventureId={adventureId}
-              questVersionId={`v${boss.knowledge.version}`}
-              capstone
-            />
-          )}
-        </NewResultFocus>
-      </section>
+            ) : (
+              <PracticalForm
+                skillId={`boss-${adventureId}`}
+                adventureId={adventureId}
+                questVersionId={`v${boss.knowledge.version}`}
+                capstone
+              />
+            )}
+          </NewResultFocus>
+        </Step>
+      </ol>
       <section aria-labelledby="history-heading" className="quest-section">
         <h2 id="history-heading">Attempt history</h2>
         {history.ok && history.value.length > 0 ? (

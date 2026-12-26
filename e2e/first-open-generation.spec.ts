@@ -26,8 +26,9 @@ async function removeContent(statements: { sql: string; args: string[] }[]) {
 /** Says AI isn't set up, with a way back and nothing to retry. */
 async function expectNotSetUp(page: Page, what: string, treePath: string) {
   const notice = page.getByRole("main").getByRole("alert");
+  await expect(notice).toContainText("AI is unavailable");
   await expect(notice).toContainText(
-    `AI is unavailable: generating the ${what} needs an AI provider, and none is set up.`,
+    `Generating the ${what} needs an AI provider, and none is set up.`,
   );
   await expect(notice).not.toContainText(/try again/i);
   await expect(notice.getByRole("button")).toHaveCount(0);

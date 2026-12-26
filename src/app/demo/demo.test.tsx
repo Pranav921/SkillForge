@@ -40,7 +40,9 @@ describe("the example Adventure", () => {
 
   it("renders the Skill Tree without a database or AI", async () => {
     const page = await html(<DemoPage />);
-    for (const s of skills) expect(page).toContain(`href="/demo/skills/${s.id}"`);
+    // The Map is the default view and loads on the client: the page has the top bar.
+    expect(page).toContain("Skill Tree view");
+    expect(page).toContain("Python Basics");
     expect(page).toContain("Sign in to play");
   });
 

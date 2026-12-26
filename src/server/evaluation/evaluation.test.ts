@@ -644,7 +644,9 @@ describe("the command is never run by a test or a check", () => {
 
   it("has an entry file that the normal test pattern does not match", async () => {
     const config = await readFile(path.resolve("vitest.config.mts"), "utf8");
-    expect(config).toContain('include: ["src/**/*.test.{ts,tsx}"]');
+    expect(config).toContain(
+      'include: ["src/**/*.test.{ts,tsx}", "scripts/publication/*.test.mjs"]',
+    );
     expect("src/server/evaluation/run-evaluation.eval.ts").not.toMatch(/\.test\.tsx?$/);
     const evalConfig = await readFile(path.resolve("vitest.eval.config.mts"), "utf8");
     expect(evalConfig).toContain('include: ["src/server/evaluation/run-evaluation.eval.ts"]');

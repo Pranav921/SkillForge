@@ -14,6 +14,7 @@ import { makeLarge } from "./large-tree";
 import { start, startPython } from "./map-setup";
 import { openMap, problemsFitted, settledMap, type MapView } from "./map-measure";
 import { startStarterTree } from "./start-starter-tree";
+import { setTheme } from "./themes";
 
 // Labelled screen states for the UI review, written by `npm run ui:evidence`:
 // the Skill Tree map states, then a first-time Learner's journey. This is an
@@ -1249,9 +1250,11 @@ test("saves the sign-in and account states for the UI review", async ({ page }) 
     const { width, height } = page.viewportSize()!;
     const file = /-(375|1440)/.test(state) || width !== PHONE.width ? `${state}.png` : `${state}-375.png`;
     await page.screenshot({ path: path.join(OUT_DIR, file), animations: "disabled" });
-    // axe: no violation of any impact, in both themes.
+    // axe: no violation of any impact, in both themes. setTheme waits until the switch has
+    // settled: `.btn` fades its background for 120 ms while its text colour changes at once,
+    // so a check started mid-fade measures a mix of the two themes (seen on Linux CI).
     for (const scheme of ["light", "dark"] as const) {
-      await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
+      await setTheme(page, scheme);
       const { violations } = await new AxeBuilder({ page })
         .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
         .analyze();

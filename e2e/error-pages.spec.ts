@@ -2,6 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import type { Route } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import { startStarterTree } from "./start-starter-tree";
+import { setTheme } from "./themes";
 
 const TREE_TITLE = "Sample: Git Basics";
 const SERVER_DETAIL = "SQLITE_ERROR: no such table: adventure";
@@ -45,7 +46,7 @@ test("a failed server action shows the error view, and Try again recovers", asyn
   await expect(main).not.toContainText("Error reference");
 
   for (const colorScheme of ["light", "dark"] as const) {
-    await page.emulateMedia({ colorScheme });
+    await setTheme(page, colorScheme);
     const results = await new AxeBuilder({ page })
       .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
       .analyze();

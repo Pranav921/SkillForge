@@ -6,6 +6,7 @@ import { deleteAdventure } from "./delete-adventures";
 import { expect, test } from "./fixtures";
 import { openSkill } from "./open-skill";
 import { startStarterTree } from "./start-starter-tree";
+import { setTheme } from "./themes";
 import { sampleGitBasics } from "@/domain/content/sample-starter-tree";
 
 const TREE_TITLE = "Sample: Git Basics";
@@ -167,7 +168,7 @@ test("submitting while signed out shows an error Message and keeps the answers",
       ).toBeChecked();
     }
     for (const scheme of ["light", "dark"] as const) {
-      await page.emulateMedia({ colorScheme: scheme });
+      await setTheme(page, scheme);
       await expect(message).toBeVisible();
       const results = await new AxeBuilder({ page })
         .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
